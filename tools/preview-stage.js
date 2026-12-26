@@ -53,6 +53,13 @@
       ctx.setTransform(k * dpr, 0, 0, k * dpr, ((w - doc.width * k) / 2) * dpr, ((h - doc.height * k) / 2 + 8) * dpr);
       preview.view = { k, x: (w - doc.width * k) / 2, y: (h - doc.height * k) / 2 + 8 };
       doc.layers.slice().reverse().forEach((l) => paint(l, k));
+      ctx.lineWidth = 1 / k;
+      for (const g of doc._guides) {
+        ctx.strokeStyle = g.color || "#4affff";
+        ctx.beginPath();
+        if (g.direction === "vertical") { ctx.moveTo(g.at, -200); ctx.lineTo(g.at, doc.height + 200); } else { ctx.moveTo(-200, g.at); ctx.lineTo(doc.width + 200, g.at); }
+        ctx.stroke();
+      }
     }
     requestAnimationFrame(draw);
   }

@@ -1,9 +1,9 @@
 /*
  * Everything that talks to Photoshop.
  *
- * Each grid is one vector shape layer. Its settings are stored in the layer's own XMP, so
- * they travel with the PSD and with duplicated artboards. Photoshop has no public API for
- * shape layers, so they are made with batchPlay.
+ * A grid is a set of Photoshop guides, a vector shape layer for lines that cannot be guides, or
+ * both. What belongs to which grid is written to the document's metadata, so it stays with the
+ * PSD. Photoshop has no public API for shape layers, so they are made with batchPlay.
  */
 (function (root) {
   const LG = (root.LG = root.LG || {});
@@ -109,22 +109,27 @@
     return b;
   }
 
-  /* ---------- settings in layer XMP ---------- */
+  /* ---------- records in the document's XMP ---------- */
 
-  function toXmp(data) {
-    const json = JSON.stringify(data).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-    return '<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">' +
-      `<rdf:Description rdf:about="" xmlns:lasergrid="${XMP_NS}"><lasergrid:grid>${json}</lasergrid:grid>` +
-      "</rdf:Description></rdf:RDF></x:xmpmeta>";
-  }
+  const PROPERTY = "lasergrid:grids";
+  const escapeXml = (t) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  const unescapeXml = (t) => t.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;|&#39;/g, "'").replace(/&amp;/g, "&");
+  /* Photoshop may write a simple property back as an attribute instead of an element. */
+  const ELEMENT = new RegExp(`<${PROPERTY}>([\\s\\S]*?)</${PROPERTY}>`), ATTRIBUTE = new RegExp(`\\s${PROPERTY}="([^"]*)"`);
 
   function fromXmp(xmp) {
-    const text = String(xmp || "");
-    /* Photoshop may write a simple property back as an attribute instead of an element. */
-    const m = /<lasergrid:grid>([\s\S]*?)<\/lasergrid:grid>/.exec(text) || /lasergrid:grid="([^"]*)"/.exec(text) || /lasergrid:grid='([^']*)'/.exec(text);
+    const m = ELEMENT.exec(xmp || "") || ATTRIBUTE.exec(xmp || "");
     if (!m) return null;
-    const json = m[1].replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;|&#39;/g, "'").replace(/&amp;/g, "&");
-    try { return JSON.parse(json); } catch (e) { return null; }
+    try { return JSON.parse(unescapeXml(m[1])); } catch (e) { return null; }
+  }
+
+  /* Puts data into the document's metadata and leaves everything else in there as it is. */
+  function intoXmp(xmp, data) {
+    const clean = String(xmp || "").replace(ELEMENT, "").replace(ATTRIBUTE, "");
+    const block = `<rdf:Description rdf:about="" xmlns:lasergrid="${XMP_NS}"><${PROPERTY}>${escapeXml(JSON.stringify(data))}</${PROPERTY}></rdf:Description>`;
+    const end = clean.lastIndexOf("</rdf:RDF>");
+    if (end >= 0) return clean.slice(0, end) + block + clean.slice(end);
+    return `<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">${block}</rdf:RDF></x:xmpmeta>`;
   }
 
   /* ---------- host ---------- */
@@ -150,7 +155,7 @@
       for (const c of commands) {
         if (working) LG.trace.step(label(c));
         const [r] = await action.batchPlay([Object.assign({}, c, { _options: { dialogOptions: "dontDisplay" } })], {});
-        if (r && r._obj === "error") throw new Error(r.message || "Photoshop refused the command.");
+        if (r && r._obj === "error") throw new Error(r.message || "Photoshop ha rifiutato il comando.");
         results.push(r || {});
       }
       return results;
@@ -178,7 +183,7 @@
           if (history) await context.hostControl.resumeHistory(history, true);
         }, { commandName: name });
       } catch (e) {
-        if (e && e.number === 9) throw new Error("Photoshop is busy. Finish the current command and try again.");
+        if (e && e.number === 9) throw new Error("Photoshop è occupato. Termina il comando in corso e riprova.");
         throw e instanceof Error ? e : new Error((e && e.message) || String(e));
       } finally {
         working = false;
@@ -191,7 +196,7 @@
 
     function targetDocument(target) {
       const doc = activeDocument();
-      if (!doc || doc.id !== target.docId) throw new Error("The document changed. Try again.");
+      if (!doc || doc.id !== target.docId) throw new Error("Il documento attivo è cambiato. Riprova.");
       return doc;
     }
 
@@ -232,27 +237,129 @@
     function container(doc, target) {
       if (target.kind === "canvas") return doc;
       const board = list(doc.artboards).find((b) => b.id === target.layerId);
-      if (!board) throw new Error("The artboard no longer exists.");
+      if (!board) throw new Error("La tavola da disegno non esiste più.");
       return board;
     }
 
-    async function readSettings(layer) {
-      const r = await attempt({ _obj: "get", _target: [{ _property: "XMPMetadataAsUTF8" }, { _ref: "layer", _id: layer.id }] });
-      return r ? fromXmp(r[0].XMPMetadataAsUTF8) : null;
+    /* ---------- records: what the plugin put in each document ---------- */
+
+    /*
+     * For each document, target and slot, the versions of the grid, newest first. Undo brings
+     * back the guides and layers of an older version, so what is really in the document decides
+     * which one counts.
+     */
+    const KEEP = 40;
+    const known = new Map();
+    const targetKey = (target) => String(target.layerId || "canvas");
+
+    async function recordsOf(doc) {
+      if (!known.has(doc.id)) {
+        const r = await attempt({ _obj: "get", _target: [{ _property: "XMPMetadataAsUTF8" }, { _ref: "document", _id: doc.id }] });
+        const saved = (r && fromXmp(r[0].XMPMetadataAsUTF8)) || {}, all = {};
+        for (const key of Object.keys(saved)) all[key] = { 1: saved[key][1] ? [saved[key][1]] : [], 2: saved[key][2] ? [saved[key][2]] : [] };
+        known.set(doc.id, all);
+      }
+      return known.get(doc.id);
     }
 
-    /* The grids on the target: { 1: { layer, visible, data }, 2: … }. */
-    async function readGrids(target) {
-      const out = {};
-      for (const layer of list(container(targetDocument(target), target).layers)) {
-        if (layer.name.indexOf(PREFIX) !== 0) continue;
-        const data = await readSettings(layer);
-        if (data && (data.slot === 1 || data.slot === 2) && !out[data.slot]) out[data.slot] = { layer, visible: layer.visible, data };
+    /* The document's guides, measured from the corner of the canvas. */
+    async function guidesOf(doc) {
+      const all = list(doc.guides);
+      if (!all.length) return [];
+      const origin = await readOrigin(doc);
+      return all.map((guide) => {
+        const vertical = guide.direction === constants.Direction.VERTICAL;
+        return { guide, vertical, at: guide.coordinate + (vertical ? origin.x : origin.y) };
+      });
+    }
+
+    /*
+     * Pairs wanted positions with guides one to one, each with the closest within half a pixel,
+     * since Photoshop may round what it was given. Returns { found, missing: [[vertical, at], …] }.
+     */
+    function matching(present, positions) {
+      const left = present.slice(), found = [], missing = [];
+      for (const [vertical, list] of [[true, positions.v], [false, positions.h]]) {
+        for (const at of list) {
+          let best = -1;
+          left.forEach((g, i) => {
+            const d = Math.abs(g.at - at);
+            if (g.vertical === vertical && d < 0.51 && (best < 0 || d < Math.abs(left[best].at - at))) best = i;
+          });
+          if (best >= 0) found.push(left.splice(best, 1)[0]); else missing.push([vertical, at]);
+        }
+      }
+      return { found, missing };
+    }
+
+    /* Every grid now in the document: { key, slot, data, layer, visible }. */
+    async function currentGrids(doc) {
+      const records = await recordsOf(doc), out = [];
+      if (!Object.keys(records).length) return out;
+      const layers = new Map();
+      for (const home of [doc].concat(list(doc.artboards))) for (const l of list(home.layers)) layers.set(l.id, l);
+      const present = await guidesOf(doc);
+      const size = (g) => (g ? g.v.length + g.h.length : 0);
+      const share = (guides, among) => (size(guides) ? matching(among, guides).found.length / size(guides) : 0);
+
+      function pick(versions, other) {
+        /* A layer identifies its version for certain; whether it is hidden shows in its guides. */
+        const layered = versions.filter((d) => d.layerId && layers.has(d.layerId));
+        if (layered.length) return layered.find((d) => !size(d.guides) || !!d.hidden === share(d.guides, present) < 0.5) || layered[0];
+        /* Guides of the other grid on the same artboard are not evidence for this one. */
+        const theirs = other && !other.hidden && other.guides && share(other.guides, present) === 1 ? matching(present, other.guides).found : [];
+        const free = present.filter((g) => theirs.indexOf(g) < 0), plain = versions.filter((d) => !d.layerId && !d.removed);
+        const complete = plain.filter((d) => !d.hidden && share(d.guides, free) === 1);
+        if (complete.length) return complete.reduce((best, d) => (size(d.guides) > size(best.guides) ? d : best));
+        /* A hidden grid leaves nothing in the document, so it counts only until it is removed. */
+        const i = versions.findIndex((d) => d.hidden || d.removed);
+        if (i >= 0 && versions[i].hidden && !versions[i].layerId) return versions[i];
+        /* A few guides moved or deleted by hand do not break the link. */
+        return plain.find((d) => !d.hidden && share(d.guides, present) > 0.5);
+      }
+
+      for (const key of Object.keys(records)) {
+        for (const slot of [1, 2]) {
+          const data = pick(records[key][slot], records[key][3 - slot][0]), layer = (data && layers.get(data.layerId)) || null;
+          if (data) out.push({ key, slot, data, layer, visible: layer ? layer.visible : !data.hidden });
+        }
       }
       return out;
     }
 
+    /* The grids on the target: { 1: { data, layer, visible }, 2: … }. */
+    async function readGrids(target) {
+      const out = {};
+      for (const g of await currentGrids(targetDocument(target))) if (g.key === targetKey(target)) out[g.slot] = g;
+      return out;
+    }
+
+    /* Adds a version, or forgets the grid when data is null, and saves the current state. */
+    async function record(doc, key, slot, data) {
+      const records = await recordsOf(doc);
+      if (!records[key]) records[key] = { 1: [], 2: [] };
+      if (data) records[key][slot] = [data].concat(records[key][slot]).slice(0, KEEP); else records[key][slot] = [];
+      const now = {};
+      for (const g of await currentGrids(doc)) (now[g.key] = now[g.key] || {})[g.slot] = g.data;
+      /* If Photoshop will not take it, the grids stay linked until the document is closed. */
+      const r = await attempt({ _obj: "get", _target: [{ _property: "XMPMetadataAsUTF8" }, { _ref: "document", _id: doc.id }] });
+      if (!r) return;
+      await attempt({
+        _obj: "set",
+        _target: [{ _property: "XMPMetadataAsUTF8" }, { _ref: "document", _enum: "ordinal", _value: "targetEnum" }],
+        to: { _obj: "XMPMetadataAsUTF8", XMPMetadataAsUTF8: intoXmp(r[0].XMPMetadataAsUTF8, now) },
+      });
+    }
+
     /* ---------- drawing ---------- */
+
+    const originKey = (doc, key) => [{ _property: key }, { _ref: "document", _id: doc.id }];
+
+    /* Photoshop stores the origin as pixels times 65536. */
+    async function readOrigin(doc) {
+      const r = await attempt({ _obj: "get", _target: originKey(doc, "rulerOriginH") }, { _obj: "get", _target: originKey(doc, "rulerOriginV") });
+      return r ? { x: (r[0].rulerOriginH || 0) / 65536, y: (r[1].rulerOriginV || 0) / 65536 } : { x: 0, y: 0 };
+    }
 
     /*
      * Photoshop measures paths and guides from the ruler origin, which the user can drag and
@@ -260,15 +367,10 @@
      * canvas; it receives whatever offset Photoshop did not let go of.
      */
     async function fromTopLeft(doc, fn) {
-      const target = (key) => [{ _property: key }, { _ref: "document", _id: doc.id }];
-      /* Stored as pixels times 65536. */
-      const read = async () => {
-        const r = await attempt({ _obj: "get", _target: target("rulerOriginH") }, { _obj: "get", _target: target("rulerOriginV") });
-        return r ? { x: (r[0].rulerOriginH || 0) / 65536, y: (r[1].rulerOriginV || 0) / 65536 } : { x: 0, y: 0 };
-      };
+      const read = () => readOrigin(doc);
       const write = (o) => attempt(
-        { _obj: "set", _target: target("rulerOriginH"), to: Math.round(o.x * 65536) },
-        { _obj: "set", _target: target("rulerOriginV"), to: Math.round(o.y * 65536) },
+        { _obj: "set", _target: originKey(doc, "rulerOriginH"), to: Math.round(o.x * 65536) },
+        { _obj: "set", _target: originKey(doc, "rulerOriginV"), to: Math.round(o.y * 65536) },
       );
       const start = await read(), moved = start.x !== 0 || start.y !== 0;
       if (moved) await write({ x: 0, y: 0 });
@@ -341,7 +443,7 @@
             },
           );
           const n = await maskPathCount();
-          if (n !== paths.length) throw new Error(`Photoshop kept ${n} of ${paths.length} paths.`);
+          if (n !== paths.length) throw new Error(`Photoshop ha tenuto ${n} tracciati su ${paths.length}.`);
         }
       } finally {
         await attempt({ _obj: "delete", _target: [WORK_PATH] });
@@ -373,116 +475,133 @@
 
     /* ---------- Photoshop guides ---------- */
 
-    const isVertical = (guide) => guide.direction === constants.Direction.VERTICAL;
-
-    /* Removes the guides a grid added, leaving the user's own alone, and adds the new ones. */
-    function replaceGuides(doc, before, after) {
-      if (!before && !after) return null;
-      LG.trace.step("replace guides");
-      return fromTopLeft(doc, async (origin) => {
-        const D = constants.Direction;
-        if (before) removeGuides(doc, before, origin);
-        if (after) {
-          after.v.forEach((x) => doc.guides.add(D.VERTICAL, x - origin.x));
-          after.h.forEach((y) => doc.guides.add(D.HORIZONTAL, y - origin.y));
-        }
-      });
-    }
-
-    function removeGuides(doc, positions, origin) {
-      const left = { v: positions.v.slice(), h: positions.h.slice() };
-      for (const guide of list(doc.guides)) {
-        const vertical = isVertical(guide), rest = vertical ? left.v : left.h;
-        const at = guide.coordinate + (vertical ? origin.x : origin.y);
-        const i = rest.findIndex((p) => Math.abs(p - at) < 0.05);
-        if (i < 0) continue;
-        rest.splice(i, 1);
-        guide.delete();
+    /* Takes out a grid's guides, except where another grid needs the same one. */
+    async function removeGuides(doc, key, slot, positions) {
+      if (!positions) return;
+      const others = { v: [], h: [] };
+      for (const g of await currentGrids(doc)) {
+        if ((g.key === key && g.slot === slot) || !g.data.guides || g.data.hidden) continue;
+        others.v.push(...g.data.guides.v);
+        others.h.push(...g.data.guides.h);
       }
+      LG.trace.step("remove guides");
+      const present = await guidesOf(doc), needed = matching(present, others).found;
+      matching(present.filter((g) => needed.indexOf(g) < 0), positions).found.forEach((g) => g.guide.delete());
     }
+
+    /* Adds guides in the grid's colour; if Photoshop will not colour them, in its own. */
+    async function addGuides(doc, positions, color) {
+      if (!positions) return;
+      const D = constants.Direction, c = rgb(color), wanted = positions.v.map((x) => [true, x]).concat(positions.h.map((y) => [false, y]));
+      await fromTopLeft(doc, async (origin) => {
+        const place = ([vertical, at]) => (vertical ? at - origin.x : at - origin.y);
+        const direction = ([vertical]) => (vertical ? D.VERTICAL : D.HORIZONTAL);
+        LG.trace.step(`make ${wanted.length} guides`);
+        try {
+          await action.batchPlay(wanted.map((w) => ({
+            _obj: "make",
+            _target: [{ _ref: "guide" }],
+            new: { _obj: "guide", position: px(place(w)), orientation: { _enum: "orientation", _value: direction(w) }, $GdCA: 0, $GdCR: c.red, $GdCG: c.grain, $GdCB: c.blue },
+            guideTarget: { _enum: "guideTarget", _value: "guideTargetCanvas" },
+            _options: { dialogOptions: "dontDisplay" },
+          })), {});
+        } catch (e) { /* what is missing is added below */ }
+        const { missing } = matching(await guidesOf(doc), positions);
+        if (!missing.length) return;
+        LG.trace.step(`add ${missing.length} missing guides`);
+        missing.forEach((w) => doc.guides.add(direction(w), place(w)));
+      });
+      if (!matching(await guidesOf(doc), positions).found.length) throw new Error("Photoshop non ha creato le guide.");
+    }
+
+    /* ---------- grids ---------- */
 
     /*
-     * Draws or redraws one grid. `job` is { slot, title, paths, style, locked, guides, settings };
-     * guides is { v, h } or null.
+     * Draws or redraws one grid. `job` is { slot, title, guides: { v, h } or null, paths, style,
+     * locked, settings }; paths may be empty when guides say it all.
      */
     function drawGrid(target, job) {
       return modal(`${PREFIX}: ${job.title}`, target.docId, async () => {
-        LG.trace.step("read layers");
+        LG.trace.step("read grids");
         const doc = targetDocument(target);
         const old = (await readGrids(target))[job.slot];
-        LG.trace.step("read selected layers");
-        const before = list(doc.activeLayers).map((l) => l.id);
-        /* The new layer goes into the active artboard. */
-        if (target.kind === "artboard") await selectLayers([target.layerId]);
-
-        const layer = await makeShape(doc, job.paths, job.style);
-        LG.trace.step("name and stack layer");
-        layer.name = `${PREFIX} ${job.slot} · ${job.title}`;
-        toTop(doc, target, layer);
-
-        const guides = job.guides ? { v: job.guides.v, h: job.guides.h } : null;
-        await replaceGuides(doc, old && old.data.guides, guides);
+        let layer = null;
+        if (job.paths.length) {
+          LG.trace.step("read selected layers");
+          const before = list(doc.activeLayers).map((l) => l.id);
+          /* The new layer goes into the active artboard. */
+          if (target.kind === "artboard") await selectLayers([target.layerId]);
+          layer = await makeShape(doc, job.paths, job.style);
+          LG.trace.step("name and stack layer");
+          layer.name = `${PREFIX} ${job.slot} · ${job.title}`;
+          toTop(doc, target, layer);
+          if (job.locked) layer.allLocked = true;
+          await selectLayers(before.filter((id) => !old || id !== old.data.layerId));
+        }
         if (old) {
+          if (!old.data.hidden) await removeGuides(doc, old.key, old.slot, old.data.guides);
           LG.trace.step("remove old layer");
-          layer.visible = old.visible;
-          removeLayer(old.layer);
+          if (old.layer) removeLayer(old.layer);
         }
-
-        const data = { slot: job.slot, settings: job.settings, rect: target.rect, guides };
-        await play({
-          _obj: "set",
-          _target: [{ _ref: "property", _property: "XMPMetadataAsUTF8" }, { _ref: "layer", _id: layer.id }],
-          to: { _obj: "layer", XMPMetadataAsUTF8: toXmp(data) },
-        });
-        if (job.locked) {
-          LG.trace.step("lock layer");
-          layer.allLocked = true;
+        /* Locked grid layers nobody keeps track of: made by an earlier version, or in a file that lost its metadata. */
+        for (const l of list(container(doc, target).layers)) {
+          if (l !== layer && (!layer || l.id !== layer.id) && l.allLocked && l.name.indexOf(`${PREFIX} ${job.slot} · `) === 0) removeLayer(l);
         }
-        await selectLayers(before.filter((id) => !old || id !== old.layer.id));
-        return { layerId: layer.id };
+        const guides = job.guides && job.guides.v.length + job.guides.h.length ? { v: job.guides.v, h: job.guides.h } : null;
+        await addGuides(doc, guides, job.style.color);
+        await record(doc, targetKey(target), job.slot, { settings: job.settings, rect: target.rect, guides, color: job.style.color, layerId: layer ? layer.id : null });
       });
     }
 
     function removeGrid(target, slot) {
-      return modal(`${PREFIX}: Remove grid`, target.docId, async () => {
+      return modal(`${PREFIX}: Rimuovi griglia`, target.docId, async () => {
         const doc = targetDocument(target), old = (await readGrids(target))[slot];
         if (!old) return false;
-        await replaceGuides(doc, old.data.guides, null);
-        removeLayer(old.layer);
+        if (!old.data.hidden) await removeGuides(doc, old.key, old.slot, old.data.guides);
+        if (old.layer) removeLayer(old.layer);
+        await record(doc, targetKey(target), slot, { removed: true });
         return true;
       });
     }
 
+    /* Guides cannot be hidden one by one, so hiding takes them out and showing puts them back. */
+    async function show(doc, g, visible) {
+      if (g.visible === visible) return;
+      if (g.layer) g.layer.visible = visible;
+      if (!g.data.guides) return;
+      if (visible) await addGuides(doc, g.data.guides, g.data.color); else await removeGuides(doc, g.key, g.slot, g.data.guides);
+      await record(doc, g.key, g.slot, Object.assign({}, g.data, { hidden: !visible }));
+    }
+
     function setGridVisible(target, slot, visible) {
-      return modal(`${PREFIX}: ${visible ? "Show" : "Hide"} grid`, target.docId, async () => {
-        const g = (await readGrids(target))[slot];
-        if (g) g.layer.visible = visible;
+      return modal(`${PREFIX}: ${visible ? "Mostra" : "Nascondi"} griglia`, target.docId, async () => {
+        const doc = targetDocument(target), g = (await readGrids(target))[slot];
+        if (g) await show(doc, g, visible);
       });
     }
 
-    /* Turns a grid into ordinary artwork: unlocked, renamed and no longer updated by the panel. */
+    /* Leaves a grid in the document as ordinary guides or artwork that the panel no longer touches. */
     function releaseGrid(target, slot, title) {
-      return modal(`${PREFIX}: Release grid`, target.docId, async () => {
-        const g = (await readGrids(target))[slot];
-        if (!g) throw new Error("There is no grid to release.");
-        g.layer.allLocked = false;
-        g.layer.name = `${title} grid`;
+      return modal(`${PREFIX}: Stacca griglia`, target.docId, async () => {
+        const doc = targetDocument(target), g = (await readGrids(target))[slot];
+        if (!g) throw new Error("Non c'è nessuna griglia da staccare.");
+        if (g.layer) {
+          g.layer.allLocked = false;
+          g.layer.name = `Griglia ${title}`;
+        }
+        await record(doc, targetKey(target), slot, null);
       });
     }
 
     /* Hides every grid in the document, or shows them again when all are hidden. */
     async function toggleAll() {
       const doc = activeDocument();
-      if (!doc) throw new Error("Open a document first.");
-      const layers = [];
-      for (const home of [doc].concat(list(doc.artboards))) {
-        for (const l of list(home.layers)) if (l.name.indexOf(PREFIX) === 0 && await readSettings(l)) layers.push(l);
+      if (!doc) throw new Error("Apri prima un documento.");
+      const grids = await currentGrids(doc), visible = grids.every((g) => !g.visible);
+      if (grids.length) {
+        await modal(`${PREFIX}: ${visible ? "Mostra" : "Nascondi"} griglie`, doc.id, async () => { for (const g of grids) await show(doc, g, visible); });
       }
-      const show = layers.every((l) => !l.visible);
-      if (layers.length) {
-        await modal(`${PREFIX}: ${show ? "Show" : "Hide"} all grids`, doc.id, async () => { layers.forEach((l) => { l.visible = show; }); });
-      }
-      return { count: layers.length, visible: show };
+      return { count: grids.length, visible };
     }
 
     /* ---------- artboards and backgrounds ---------- */
@@ -491,7 +610,7 @@
 
     /* A new document holding one artboard, or a plain canvas if Photoshop will not make the artboard. */
     async function createDocument(size) {
-      await modal(`${PREFIX}: New document`, null, async () => {
+      await modal(`${PREFIX}: Nuovo documento`, null, async () => {
         const count = app.documents.length, points = (v) => ({ _unit: "distanceUnit", _value: (v / size.ppi) * 72 });
         await attempt({
           _obj: "make",
@@ -516,7 +635,7 @@
     async function createArtboard(size) {
       const doc = activeDocument();
       const target = await getTarget();
-      await modal(`${PREFIX}: New artboard`, doc.id, async () => {
+      await modal(`${PREFIX}: Nuova tavola da disegno`, doc.id, async () => {
         const boards = list(doc.artboards);
         let right = target.kind === "canvas" ? target.rect.w : -Infinity;
         for (const b of boards) {
@@ -531,7 +650,7 @@
         }));
         const known = boards.map((b) => b.id);
         const board = list(doc.artboards).find((b) => known.indexOf(b.id) < 0);
-        if (!board) throw new Error("Photoshop did not create the artboard.");
+        if (!board) throw new Error("Photoshop non ha creato la tavola da disegno.");
         board.name = boardName(boards.length + 1, size.name);
         await selectLayers([board.id]);
         lastBoard = { [doc.id]: board.id };
@@ -546,7 +665,7 @@
 
     /* Stretches the selected layer over the target, or adds a filled rectangle when nothing suitable is selected. */
     function fitBackground(target) {
-      return modal(`${PREFIX}: Fit background`, target.docId, async () => {
+      return modal(`${PREFIX}: Adatta sfondo`, target.docId, async () => {
         const doc = targetDocument(target), r = target.rect, active = list(doc.activeLayers);
         const layer = active.length === 1 ? active[0] : null;
         const size = (b) => ({ x: b.left, y: b.top, w: b.right - b.left, h: b.bottom - b.top });
@@ -570,7 +689,7 @@
           },
         }));
         const made = list(doc.activeLayers)[0], home = container(doc, target), place = constants.ElementPlacement;
-        made.name = "Background";
+        made.name = "Sfondo griglia";
         if (target.kind === "artboard" && !list(home.layers).some((l) => l.id === made.id)) made.move(home, place.PLACEINSIDE);
         const all = list(home.layers).filter((l) => l.id !== made.id && !(target.kind === "canvas" && l.isBackgroundLayer));
         if (all.length) made.move(all[all.length - 1], place.PLACEAFTER);
@@ -592,5 +711,5 @@
     };
   }
 
-  LG.host = { createHost, pathClass, strokeStyle, rgb, boxOf, toXmp, fromXmp, PREFIX };
+  LG.host = { createHost, pathClass, strokeStyle, rgb, boxOf, intoXmp, fromXmp, PREFIX };
 })(typeof window !== "undefined" ? window : globalThis);

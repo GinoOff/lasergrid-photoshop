@@ -32,18 +32,19 @@ function thumbnail(id) {
 }
 
 const S = (d, extra) => `<g fill="none" stroke="#ececee" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" ${extra || ""}>${d}</g>`;
-const MARK = (c, accent) => `<g fill="none" stroke="${c}" stroke-width="1.4"><path d="M3.5 3.5H19.5V19.5H3.5Z M8.8 3.5V19.5 M14.2 3.5V19.5 M3.5 8.8H19.5 M3.5 14.2H19.5"/></g><path d="M1 22L22 1" stroke="${accent}" stroke-width="2.4"/>`;
+/* The monogram: an L and an S drawn with square strokes, on a 23 × 23 field. */
+const MARK = (l, s) => `<g fill="none" stroke-width="3" stroke-linecap="butt" stroke-linejoin="miter"><path d="M3.5 3V18H10" stroke="${l}"/><path d="M20.5 4.5H13.500V11H19V18H11.500" stroke="${s}"/></g>`;
 const ICONS = {
   up: [14, S('<path d="M4 8.5L7 5.5L10 8.5"/>')], down: [14, S('<path d="M4 5.5L7 8.5L10 5.5"/>')],
   open: [14, S('<path d="M3 5L7 9.5L11 5"/>')], closed: [14, S('<path d="M5 3L9.5 7L5 11"/>')],
-  linked: [14, S('<path d="M6 4.2H4.2a2.8 2.8 0 0 0 0 5.6H6M8 4.2h1.8a2.8 2.8 0 0 1 0 5.6H8M5 7h4"/>').replace("#ececee", "#ff5a6c")],
+  linked: [14, S('<path d="M6 4.2H4.2a2.8 2.8 0 0 0 0 5.6H6M8 4.2h1.8a2.8 2.8 0 0 1 0 5.6H8M5 7h4"/>').replace("#ececee", "#6cb4ff")],
   unlinked: [14, S('<path d="M5 4.2H4.2a2.8 2.8 0 0 0 0 5.6H5M9 4.2h.8a2.8 2.8 0 0 1 0 5.6H9"/>').replace("#ececee", "#a0a0a8")],
   eye: [14, S('<path d="M1.2 7C3 4.2 4.9 3 7 3s4 1.2 5.8 4C11 9.800 9.100 11 7 11S3 9.800 1.200 7Z"/><circle cx="7" cy="7" r="1.700"/>')],
   hidden: [14, S('<path d="M1.2 7C3 4.2 4.9 3 7 3s4 1.2 5.8 4C11 9.800 9.100 11 7 11S3 9.800 1.200 7Z M2 12L12 2"/>').replace("#ececee", "#a0a0a8")],
   swap: [14, S('<path d="M2 5H11.500M9 2.500L11.500 5M12 9H2.500M5 11.500L2.500 9"/>')],
   close: [14, S('<path d="M3.500 3.500L10.500 10.500M10.500 3.500L3.500 10.500"/>').replace("#ececee", "#a0a0a8")],
-  fit: [14, S('<path d="M1.500 4.500V1.500H4.500M9.500 1.500H12.500V4.500M12.500 9.500V12.500H9.500M4.500 12.500H1.500V9.500"/><rect x="4" y="4" width="6" height="6" fill="#ececee"/>')],
-  mark: [23, MARK("#8a8a92", "#ff3d52")],
+  back: [14, S('<path d="M9 3L4.5 7L9 11"/>')],
+  mark: [23, MARK("#ececee", "#2f8fff")],
 };
 
 (async () => {
@@ -57,11 +58,11 @@ const ICONS = {
     await page.screenshot({ path: path.join(out, file), omitBackground: true });
   };
   for (const g of LG.grids.GRIDS) await shoot(`thumbs/${g.id}.png`, 72, 48, "0 0 72 48", thumbnail(g.id), 2);
-  for (const id of Object.keys(ICONS)) await shoot(`icons/${id}.png`, id === "mark" ? 28 : 14, id === "mark" ? 28 : 14, `0 0 ${ICONS[id][0]} ${ICONS[id][0]}`, ICONS[id][1], 2);
+  for (const id of Object.keys(ICONS)) await shoot(`icons/${id}.png`, id === "mark" ? 30 : 14, id === "mark" ? 30 : 14, `0 0 ${ICONS[id][0]} ${ICONS[id][0]}`, ICONS[id][1], 2);
   for (const s of [1, 2]) {
-    await shoot(`icons/panel-dark@${s}x.png`, 23, 23, "0 0 23 23", MARK("#d8d8dc", "#ff5a6c"), s);
-    await shoot(`icons/panel-light@${s}x.png`, 23, 23, "0 0 23 23", MARK("#3c3c42", "#d61f36"), s);
-    await shoot(`icons/plugin@${s}x.png`, 48, 48, "0 0 23 23", `<rect width="23" height="23" rx="4" fill="#141416"/><g transform="translate(2.900 2.900) scale(.75)">${MARK("#ececee", "#ff3d52")}</g>`, s);
+    await shoot(`icons/panel-dark@${s}x.png`, 23, 23, "0 0 23 23", MARK("#e4e4e8", "#4da3ff"), s);
+    await shoot(`icons/panel-light@${s}x.png`, 23, 23, "0 0 23 23", MARK("#2c2c32", "#1565d8"), s);
+    await shoot(`icons/plugin@${s}x.png`, 48, 48, "0 0 23 23", `<rect width="23" height="23" rx="4" fill="#0a0b0c"/><g transform="translate(3.700 3.900) scale(.66)">${MARK("#ececee", "#2f8fff")}</g>`, s);
   }
   await browser.close();
 })();

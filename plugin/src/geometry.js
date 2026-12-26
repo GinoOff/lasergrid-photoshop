@@ -171,26 +171,29 @@
   }
 
   /*
-   * Positions of Photoshop guides that match the paths, or null when any part of them is
-   * curved or slanted (Photoshop guides are only ever horizontal or vertical).
+   * Divides a drawing into Photoshop guides and lines that have to be drawn. Guides are only ever
+   * horizontal or vertical and cross the whole canvas. A drawing made of straight upright lines
+   * becomes guides alone. One with curves or slanted lines is drawn whole, so it stays readable,
+   * and its longer upright lines become guides too, to give layers something to snap to.
    */
-  function guidePositions(paths) {
+  function toGuides(paths, area) {
     const v = [], h = [];
+    let upright = true;
     for (const p of paths) {
       const n = p.closed ? p.pts.length : p.pts.length - 1;
       for (let i = 0; i < n; i++) {
-        const a = p.pts[i], b = p.pts[(i + 1) % p.pts.length];
-        if (a.out || b.in) return null;
-        if (Math.abs(a.x - b.x) < 1e-4) v.push(a.x);
-        else if (Math.abs(a.y - b.y) < 1e-4) h.push(a.y);
-        else return null;
+        const a = p.pts[i], b = p.pts[(i + 1) % p.pts.length], curved = a.out || b.in;
+        if (!curved && Math.abs(a.x - b.x) < 1e-4) v.push([a.x, Math.abs(a.y - b.y) / area.h]);
+        else if (!curved && Math.abs(a.y - b.y) < 1e-4) h.push([a.y, Math.abs(a.x - b.x) / area.w]);
+        else upright = false;
       }
     }
-    return { v: unique(v), h: unique(h) };
+    const positions = (list) => unique(list.filter((l) => upright || l[1] >= 0.6).map((l) => l[0]));
+    return { v: positions(v), h: positions(h), drawn: upright ? [] : paths };
   }
 
   LG.geometry = {
     EPS, PHI, pt, line, polyline, rect, arc, arcPoints, circle, roundRect, clipSegment, lineAcross,
-    clipPolyline, lineFamily, unique, sharedOutlines, cells, guidePositions,
+    clipPolyline, lineFamily, unique, sharedOutlines, cells, toGuides,
   };
 })(typeof window !== "undefined" ? window : globalThis);

@@ -6,6 +6,9 @@
  * Options:
  *   emptyMask   shape layers made from the work path come out empty (a known Photoshop bug)
  *   stickyOrigin  the ruler origin cannot be changed by a script
+ *   plainGuides   the command that makes coloured guides is refused
+ *   roundGuides   guides land on whole pixels
+ *   noMetadata    the document's metadata cannot be written
  */
 (function (root) {
   const V = (v) => (v && typeof v === "object" ? v._value : v);
@@ -28,7 +31,7 @@
 
     class Layer {
       constructor(doc, props) {
-        this._ = Object.assign({ name: "Layer", visible: true, locked: false, layers: null, artboard: null, mask: null, fill: null, stroke: null, xmp: "", kind: "pixel", box: null, background: false }, props);
+        this._ = Object.assign({ name: "Layer", visible: true, locked: false, layers: null, artboard: null, mask: null, fill: null, stroke: null, kind: "pixel", box: null, background: false }, props);
         this.id = nextId++; this.doc = doc; this.parent = null;
       }
       get name() { return this._.name; }
@@ -82,15 +85,21 @@
     class Doc {
       constructor(o) {
         this.id = nextId++; this.name = o.name; this.width = o.width; this.height = o.height; this.resolution = o.resolution;
+        this._xmp = '<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#"><rdf:Description rdf:about="" xmp:CreatorTool="Mock"/></rdf:RDF></x:xmpmeta>';
         this._layers = []; this._active = []; this._work = null; this._pathSelected = false; this._origin = { x: 0, y: 0 }; this._guides = [];
         this.guides = {
-          add: (direction, coordinate) => { mustBeModal("Adding a guide"); this._guides.push({ direction, at: coordinate + (direction === "vertical" ? this._origin.x : this._origin.y) }); },
+          add: (direction, coordinate) => { mustBeModal("Adding a guide"); this.addGuide(direction, coordinate, null); },
           [Symbol.iterator]: () => this._guides.map((g) => ({
             direction: g.direction,
             get coordinate() { return g.at - (g.direction === "vertical" ? activeDoc._origin.x : activeDoc._origin.y); },
             delete: () => { mustBeModal("Deleting a guide"); this._guides.splice(this._guides.indexOf(g), 1); },
           }))[Symbol.iterator](),
         };
+      }
+      addGuide(direction, coordinate, color) {
+        const at = coordinate + (direction === "vertical" ? this._origin.x : this._origin.y);
+        if (!isFinite(at)) throw new Error("Bad guide position");
+        this._guides.push({ direction, at: opt.roundGuides ? Math.round(at) : at, color });
       }
       get layers() { return this._layers; }
       get pathItems() { return this._work ? [{ kind: "workPathIndex", name: "Tracciato di lavoro" }] : []; }
@@ -172,7 +181,7 @@
 
     function run(c) {
       const t = c._target || [], first = t[0] || {}, byId = (ref) => t.find((x) => x._ref === ref && x._id !== undefined);
-      if (c._obj === "make" && c.new) {
+      if (c._obj === "make" && c.new && c.new._obj === "document") {
         mustBeModal("make");
         const n = c.new, ppi = V(n.resolution);
         const size = (v) => (v._unit === "distanceUnit" ? (v._value / 72) * ppi : v._value);
@@ -188,7 +197,7 @@
           const r = layer._.artboard;
           return { artboard: { _obj: "artboard", artboardRect: Object.assign({ _obj: "classFloatRect" }, r) } };
         }
-        if (first._property === "XMPMetadataAsUTF8") return { XMPMetadataAsUTF8: layer._.xmp };
+        if (first._property === "XMPMetadataAsUTF8") return { XMPMetadataAsUTF8: d._xmp };
         if (first._property === "rulerOriginH") return { rulerOriginH: d._origin.x * 65536 };
         if (first._property === "rulerOriginV") return { rulerOriginV: d._origin.y * 65536 };
         if (first._property === "workPath") { if (!d._work) throw new Error("The path is not available."); return { pathContents: writePath(d, d._work) }; }
@@ -199,7 +208,12 @@
       mustBeModal(c._obj);
       if (c._obj === "set") {
         if (first._property === "workPath") { d._work = c.to._obj === "pathContents" ? readPath(d, { _obj: "pathClass", pathComponents: c.to.pathComponents }) : readPath(d, c.to); return {}; }
-        if (first._property === "XMPMetadataAsUTF8") { layer._.xmp = c.to.XMPMetadataAsUTF8; return {}; }
+        if (first._property === "XMPMetadataAsUTF8") {
+          if (opt.noMetadata) throw new Error("The command is not available");
+          if (!t.some((x) => x._ref === "document")) throw new Error("Metadata belongs to the document here");
+          d._xmp = c.to.XMPMetadataAsUTF8;
+          return {};
+        }
         if (/^rulerOrigin/.test(first._property)) { if (!opt.stickyOrigin) d._origin[first._property === "rulerOriginH" ? "x" : "y"] = c.to / 65536; return {}; }
         if (first._ref === "contentLayer") { layer._.stroke = readStroke(c.to.strokeStyle); return {}; }
       }
@@ -220,6 +234,13 @@
           const q = c.artboardRect, o = d._origin, r = { left: q.left + o.x, top: q.top + o.y, right: q.right + o.x, bottom: q.bottom + o.y };
           newArtboard(d, r);
           d.width = Math.max(d.width, r.right); d.height = Math.max(d.height, r.bottom);
+          return {};
+        }
+        if (first._ref === "guide") {
+          if (opt.plainGuides) throw new Error("The command is not available");
+          const n = c.new;
+          if (c.guideTarget._value !== "guideTargetCanvas" || !/^(vertical|horizontal)$/.test(V(n.orientation))) throw new Error("Bad guide");
+          d.addGuide(V(n.orientation), V(n.position), hex({ red: n.$GdCR, grain: n.$GdCG, blue: n.$GdCB }));
           return {};
         }
         if (first._ref === "path" && isMask(c.at)) { layer._.mask = clone(d._work); return {}; }

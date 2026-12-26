@@ -22,10 +22,10 @@
     }
 
     const last = previous[previous.length - 1];
-    return { step, idle: () => step(IDLE), previous, interrupted: previous.length > 0 && last !== IDLE };
+    return { step, idle: () => step(IDLE), lines, previous, interrupted: previous.length > 0 && last !== IDLE };
   }
 
   LG.createTrace = createTrace;
   /* Replaced at startup; until then steps go nowhere. */
-  LG.trace = { step() {}, idle() {}, previous: [], interrupted: false };
+  LG.trace = { step() {}, idle() {}, lines: [], previous: [], interrupted: false };
 })(typeof window !== "undefined" ? window : globalThis);

@@ -17,7 +17,9 @@ function serve(port) {
     const url = decodeURIComponent(req.url.split("?")[0]);
     const send = (type, body) => { res.writeHead(200, { "content-type": type }); res.end(body); };
     if (url === "/") return send(TYPES[".html"], page);
-    if (url === "/panel") return send(TYPES[".html"], fs.readFileSync(path.join(base, "plugin/index.html"), "utf8").replace("<head>", '<head><base href="/plugin/"><script>window.require = (name) => window.parent.preview.modules[name];</script>'));
+    if (url === "/panel") return send(TYPES[".html"], fs.readFileSync(path.join(base, "plugin/index.html"), "utf8").replace("<head>", '<head><base href="/plugin/"><script>window.require = (name) => window.parent.preview.modules[name];</script>' +
+      /* Roughly how Photoshop draws text fields, which ignore most styling. */
+      "<style>input { box-sizing: border-box; border: 1px solid #6e6e6e; border-radius: 4px; padding: 0 6px; background: #535353; color: #fff; outline: none; }</style>"));
     const file = path.normalize(path.join(base, url));
     if (!file.startsWith(base + path.sep) || !fs.existsSync(file) || !fs.statSync(file).isFile()) { res.writeHead(404); return res.end(); }
     send(TYPES[path.extname(file)] || "application/octet-stream", fs.readFileSync(file));

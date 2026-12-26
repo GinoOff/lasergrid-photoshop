@@ -11,6 +11,8 @@ const make = (id, params, area = AREA) => {
 const both = (v) => ({ linked: true, a: v, b: v });
 const near = (a, b, e = 1e-6) => assert.ok(Math.abs(a - b) < e, `${a} is not ${b}`);
 
+const upright = (paths) => { const { v, h } = G.toGuides(paths, AREA); return { v, h }; };
+
 test("there are 28 grid systems with distinct ids and names", () => {
   assert.equal(grids.GRIDS.length, 28);
   assert.equal(new Set(grids.GRIDS.map((g) => g.id)).size, 28);
@@ -93,14 +95,14 @@ test("touching cells become single shared lines", () => {
 });
 
 test("compound columns overlay 3 and 4 columns", () => {
-  const xs = G.guidePositions(make("compound", { first: 3, second: 4, gutter: 0 })).v;
+  const xs = upright(make("compound", { first: 3, second: 4, gutter: 0 })).v;
   [0, 270, 360, 540, 720, 810, 1080].forEach((x, i) => near(xs[i], x));
 });
 
 test("golden section, thirds and Fibonacci fall where they should", () => {
-  near(G.guidePositions(make("goldenSection")).v[0] / 1080, 0.381966, 1e-5);
-  near(G.guidePositions(make("thirds")).h[1], 450);
-  const f = G.guidePositions(make("fibonacci", { divisions: 6 })).v;
+  near(upright(make("goldenSection")).v[0] / 1080, 0.381966, 1e-5);
+  near(upright(make("thirds")).h[1], 450);
+  const f = upright(make("fibonacci", { divisions: 6 })).v;
   [1, 2, 4, 7, 12].forEach((n, i) => near(f[i], (1080 * n) / 20));
 });
 
@@ -153,19 +155,27 @@ test("a honeycomb has sides of equal length", () => {
   sides.forEach(([a, b]) => near(Math.hypot(a.x - b.x, a.y - b.y), size / 2, 1e-3));
 });
 
-test("guide positions exist only for straight, upright grids", () => {
-  const upright = grids.GRIDS.filter((g) => G.guidePositions(make(g.id))).map((g) => g.id);
+test("straight, upright grids become guides alone; the rest are drawn whole", () => {
+  const plans = grids.GRIDS.map((g) => [g.id, grids.plan(g.id, AREA, grids.defaults(g.id, AREA, "px", 72), "px", 72)]);
+  const upright = plans.filter(([, p]) => !p.drawn.length).map(([id]) => id);
+  plans.forEach(([id, p]) => {
+    if (p.drawn.length) assert.equal(p.drawn.length, p.paths.length, id);
+    else assert.ok(p.guides.v.length + p.guides.h.length > 0, id);
+  });
+  const center = Object.fromEntries(plans).concentric.guides;
+  assert.deepEqual(center, { v: [540], h: [675] });
   assert.deepEqual(upright, ["columns", "modular", "goldenFrames", "bento", "hierarchical", "asymmetrical", "compound", "manuscript",
     "headerFooter", "baseline", "spread", "thirds", "goldenSection", "fibonacci", "fifths", "progressive"]);
 });
 
 test("impossible settings give a readable message", () => {
-  assert.throws(() => make("columns", { margin: both(600) }), /margins leave no room/);
-  assert.throws(() => make("columns", { columns: 100, gutter: 50 }), /gutters leave no room/);
-  assert.throws(() => make("dots", { columns: 40, rows: 40 }), /at most 1000/);
-  assert.throws(() => make("triangular", { spacing: 0.1 }), /Too dense/);
-  assert.throws(() => make("hexagonal", { size: 0.5 }), /Too dense/);
-  assert.throws(() => make("baseline", { leading: 0.01 }), /Too dense/);
+  assert.throws(() => make("columns", { margin: both(600) }), /margini non lasciano spazio/);
+  assert.throws(() => make("columns", { columns: 100, gutter: 50 }), /spazi non lasciano posto/);
+  assert.throws(() => make("dots", { columns: 40, rows: 40 }), /il massimo è 1000/);
+  assert.throws(() => make("triangular", { spacing: 0.1 }), /Troppo fitta/);
+  assert.throws(() => make("hexagonal", { size: 0.5 }), /Troppo fitta/);
+  assert.throws(() => make("baseline", { leading: 0.01 }), /Troppo fitta/);
+  assert.throws(() => grids.plan("baseline", AREA, { leading: 2, margin: both(0) }, "px", 72), /guide, il massimo/);
 });
 
 test("damaged settings fall back to safe values", () => {

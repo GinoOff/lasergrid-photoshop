@@ -13,9 +13,9 @@
       lasergrid: {
         show() {},
         menuItems: [
-          { id: "toggleAll", label: "Show or Hide All Grids" },
-          { id: "selfTest", label: "Run Self-Test" },
-          { id: "lastRun", label: "Show Last Session" },
+          { id: "toggleAll", label: "Mostra o nascondi le griglie" },
+          { id: "selfTest", label: "Esegui la verifica" },
+          { id: "lastRun", label: "Mostra il registro" },
         ],
         invokeMenu(id) { run(id); },
       },
@@ -29,11 +29,11 @@
     try { fs = require("fs"); } catch (e) { /* works without the trace */ }
     LG.trace = LG.createTrace(fs);
     const uxp = require("uxp"), version = (uxp.host && uxp.host.version) || "?", engine = (uxp.versions && uxp.versions.uxp) || "?";
-    LG.trace.step(`LaserGrid 1.0.2, Photoshop ${version}, ${engine}`);
+    LG.trace.step(`LaserGrid 1.1.0, Photoshop ${version}, ${engine}`);
     panel = LG.createPanel(mount, LG.host.createHost(require("photoshop")), LG.createStore(window.localStorage));
     LG.trace.idle();
   } catch (e) {
     LG.trace.step("startup failed: " + ((e && e.stack) || e));
-    mount.textContent = "LaserGrid could not start: " + ((e && e.message) || e);
+    mount.textContent = "LaserGrid non si è avviato: " + ((e && e.message) || e);
   }
 })();

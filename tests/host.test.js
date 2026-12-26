@@ -1,7 +1,7 @@
 const test = require("node:test"), assert = require("node:assert");
 const createMock = require("./mock-photoshop.js");
 const LG = require("./load.js").load("trace", "units", "geometry", "bento", "grids", "formats", "store", "host", "selftest");
-const { grids: Grids, geometry: G } = LG;
+const { grids: Grids } = LG;
 
 function setup(options, artboard) {
   const mock = createMock(options), host = LG.host.createHost(mock.photoshop);
@@ -9,44 +9,200 @@ function setup(options, artboard) {
   return { mock, host, doc };
 }
 
+/* What the panel sends for a grid: guides and any lines guides cannot show, or strokes only. */
 function job(target, id, extra) {
-  const settings = { grid: id, unit: "px", params: Grids.defaults(id, target.rect, "px", target.ppi), note: `a & b < "c"` };
-  const paths = Grids.build(id, target.rect, settings.params, "px", target.ppi);
-  return Object.assign({ slot: 1, title: Grids.byId[id].name, paths, settings, locked: true, guides: null, style: { color: "#00e5ff", weight: 1, filled: false } }, extra);
+  const { strokes, slot } = Object.assign({ slot: 1 }, extra);
+  const params = Grids.defaults(id, target.rect, "px", target.ppi), plan = Grids.plan(id, target.rect, params, "px", target.ppi);
+  return {
+    slot, title: Grids.byId[id].name, paths: strokes ? plan.paths : plan.drawn, guides: strokes ? null : plan.guides, locked: !strokes,
+    settings: { grid: id, unit: "px", params, note: `a & b < "c"` }, style: { color: slot === 2 ? "#ff8a1f" : "#00e5ff", weight: 1, filled: false },
+  };
 }
 
 const box = (layer) => { const b = layer.boundsNoEffects; return [b.left, b.top, b.right, b.bottom]; };
+const at = (doc, direction) => doc._guides.filter((g) => g.direction === direction).map((g) => Math.round(g.at)).sort((a, b) => a - b);
+const total = (j) => j.guides.v.length + j.guides.h.length;
 
-test("draws a locked, outlined layer on top of the artboard and saves its settings", async () => {
+test("a straight grid becomes coloured Photoshop guides and no layer", async () => {
   const { mock, host, doc } = setup();
-  mock.setup(() => mock.addLayer(doc, doc.artboards[0], { name: "Photo", box: { left: 0, top: 0, right: 10, bottom: 10 } }));
-  const target = await host.getTarget();
-  assert.deepEqual(target.rect, { x: 0, y: 0, w: 1080, h: 1350 });
-  const j = job(target, "columns");
+  const target = await host.getTarget(), j = job(target, "columns");
   await host.drawGrid(target, j);
-  const [layer, photo] = doc.artboards[0].layers;
-  assert.equal(layer.name, "LaserGrid 1 · Columns");
-  assert.equal(photo.name, "Photo");
-  assert.ok(layer.allLocked);
-  assert.equal(layer._.mask.length, 6);
-  assert.deepEqual(layer._.stroke, { on: true, fill: false, width: 1, color: "#00e5ff" });
+  assert.equal(doc.artboards[0].layers.length, 0);
+  assert.deepEqual(at(doc, "vertical"), j.guides.v.map(Math.round));
+  assert.deepEqual(at(doc, "horizontal"), [20, 1330]);
+  assert.ok(doc._guides.every((g) => g.color === "#00e5ff"));
   const g = await host.readGrids(target);
   assert.deepEqual(g[1].data.settings, j.settings);
+  assert.equal(g[1].visible, true);
   assert.equal(mock.histories.length, 1, "one undo step");
 });
 
-test("redrawing replaces the layer, keeps the other grid and the hidden state", async () => {
+test("curves and slanted lines go on a locked layer, with guides for the straight ones", async () => {
+  const { host, doc } = setup();
+  const target = await host.getTarget();
+  await host.drawGrid(target, job(target, "goldenSpiral"));
+  const [layer] = doc.artboards[0].layers;
+  assert.equal(layer.name, "LaserGrid 1 · Spirale aurea");
+  assert.ok(layer.allLocked);
+  assert.deepEqual(layer._.stroke, { on: true, fill: false, width: 1, color: "#00e5ff" });
+  assert.equal(doc._guides.length, 5);
+  assert.equal((await host.readGrids(target))[1].layer.id, layer.id);
+});
+
+test("strokes make an unlocked layer and no guides", async () => {
   const { host, doc } = setup();
   const target = await host.getTarget();
   await host.drawGrid(target, job(target, "columns"));
-  await host.drawGrid(target, job(target, "goldenSpiral", { slot: 2 }));
+  await host.drawGrid(target, job(target, "columns", { strokes: true }));
+  assert.equal(doc._guides.length, 0);
+  assert.equal(doc.artboards[0].layers[0].allLocked, false);
+  assert.equal(doc.artboards[0].layers[0]._.mask.length, 6);
+});
+
+for (const [name, options] of [["coloured guides are refused", { plainGuides: true }], ["guides are rounded to pixels", { roundGuides: true }], ["the ruler origin follows the artboard", { artboardOrigin: true }],
+  ["the ruler origin cannot be moved", { artboardOrigin: true, stickyOrigin: true }], ["metadata cannot be written", { noMetadata: true }], ["vector masks come out empty", { emptyMask: true }]]) {
+  test(`every grid lands in place and is found again when ${name}`, async () => {
+    const { host, doc } = setup(options);
+    await host.createArtboard({ name: "Second", w: 800, h: 1000, ppi: 72 });
+    const target = await host.getTarget();
+    assert.ok(target.rect.x > 1080);
+    for (const grid of Grids.GRIDS) {
+      const j = job(target, grid.id);
+      await host.drawGrid(target, j);
+      assert.equal(doc._guides.length, total(j), grid.id);
+      const near = (list, want) => list.length === want.length && list.every((v, i) => Math.abs(v - want[i]) <= 1);
+      assert.ok(near(at(doc, "vertical"), j.guides.v.slice().sort((a, b) => a - b)) && near(at(doc, "horizontal"), j.guides.h.slice().sort((a, b) => a - b)), grid.id);
+      const g = (await host.readGrids(target))[1];
+      assert.equal(g.data.settings.grid, grid.id);
+      assert.equal(!!g.layer, j.paths.length > 0, grid.id);
+      if (!g.layer) continue;
+      const want = LG.host.boxOf(j.paths), b = box(g.layer);
+      assert.equal(g.layer._.mask.length, j.paths.length, grid.id);
+      assert.ok(Math.abs((b[0] + b[2] - want.left - want.right) / 2) < 1.5 && Math.abs((b[1] + b[3] - want.top - want.bottom) / 2) < 1.5, grid.id);
+    }
+    await host.removeGrid(target, 1);
+    assert.equal(doc._guides.length, 0);
+    assert.equal((await host.readGrids(target))[1], undefined);
+    if (options.artboardOrigin && !options.stickyOrigin) assert.equal(doc._origin.x, target.rect.x, "the origin is put back");
+  });
+}
+
+test("the user's guides are left alone", async () => {
+  const { mock, host, doc } = setup();
+  mock.setup(() => { doc.guides.add("vertical", 5); doc.guides.add("horizontal", 777); });
+  const target = await host.getTarget();
+  await host.drawGrid(target, job(target, "columns"));
+  await host.drawGrid(target, job(target, "modular"));
+  await host.removeGrid(target, 1);
+  assert.deepEqual([at(doc, "vertical"), at(doc, "horizontal")], [[5], [777]]);
+});
+
+test("two grids keep their own guides, also where they coincide", async () => {
+  const { host, doc } = setup();
+  const target = await host.getTarget(), a = job(target, "thirds"), b = job(target, "fifths", { slot: 2 });
+  await host.drawGrid(target, a);
+  await host.drawGrid(target, b);
+  assert.equal(doc._guides.length, total(a) + total(b));
+  await host.removeGrid(target, 2);
+  assert.deepEqual(at(doc, "vertical"), a.guides.v.map(Math.round));
+  assert.ok((await host.readGrids(target))[1]);
+});
+
+test("a guide shared by two grids stays until neither needs it", async () => {
+  /* Without the coloured command, a guide already there is not added twice. */
+  const { host, doc } = setup({ plainGuides: true });
+  const target = await host.getTarget(), a = job(target, "thirds");
+  await host.drawGrid(target, a);
+  await host.drawGrid(target, job(target, "fifths", { slot: 2 }));
+  assert.equal(doc._guides.length, 16);
+  await host.removeGrid(target, 2);
+  assert.deepEqual(at(doc, "vertical"), a.guides.v.map(Math.round));
+  assert.equal(at(doc, "horizontal").length, 4);
+});
+
+test("undo brings back the previous grid and the panel recognises it", async () => {
+  const { mock, host, doc } = setup();
+  const target = await host.getTarget(), grid = async () => { const g = (await host.readGrids(target))[1]; return g && [g.data.settings.grid, g.visible]; };
+  await host.drawGrid(target, job(target, "columns"));
+  await host.drawGrid(target, job(target, "radial"));
   await host.setGridVisible(target, 1, false);
-  await host.drawGrid(target, job(target, "baseline"));
-  const g = await host.readGrids(target);
-  assert.equal(doc.artboards[0].layers.length, 2);
-  assert.equal(g[1].data.settings.grid, "baseline");
-  assert.equal(g[1].visible, false);
-  assert.equal(g[2].data.settings.grid, "goldenSpiral");
+  assert.deepEqual(await grid(), ["radial", false]);
+  mock.undo();
+  assert.deepEqual(await grid(), ["radial", true]);
+  mock.undo();
+  assert.deepEqual(await grid(), ["columns", true]);
+  await host.removeGrid(target, 1);
+  assert.equal(await grid(), undefined);
+  mock.undo();
+  assert.deepEqual(await grid(), ["columns", true]);
+  assert.equal(doc._guides.length, 14);
+});
+
+test("undo is recognised also when one grid's lines are part of the other's", async () => {
+  const { mock, host } = setup();
+  const target = await host.getTarget(), columns = async () => (await host.readGrids(target))[1].data.settings.params.columns;
+  const draw = (n) => { const j = job(target, "columns"); j.settings.params.columns = n; j.guides = Grids.plan("columns", target.rect, j.settings.params, "px", 72).guides; return host.drawGrid(target, j); };
+  await draw(6);
+  await draw(3);
+  assert.equal(await columns(), 3);
+  mock.undo();
+  assert.equal(await columns(), 6);
+});
+
+test("undoing a hide leaves nothing behind when the grid is removed", async () => {
+  const { mock, host, doc } = setup();
+  const target = await host.getTarget();
+  await host.drawGrid(target, job(target, "radial"));
+  await host.setGridVisible(target, 1, false);
+  mock.undo();
+  await host.removeGrid(target, 1);
+  assert.deepEqual([doc._guides.length, doc.artboards[0].layers.length], [0, 0]);
+});
+
+test("a hidden grid stays known until it is removed", async () => {
+  const { host, doc } = setup();
+  const target = await host.getTarget();
+  await host.drawGrid(target, job(target, "columns"));
+  await host.setGridVisible(target, 1, false);
+  assert.equal(doc._guides.length, 0);
+  assert.equal((await host.readGrids(target))[1].visible, false);
+  await host.setGridVisible(target, 1, true);
+  assert.equal(doc._guides.length, 14);
+  await host.setGridVisible(target, 1, false);
+  await host.removeGrid(target, 1);
+  assert.equal((await host.readGrids(target))[1], undefined);
+});
+
+test("moving one guide by hand does not break the link", async () => {
+  const { host, doc } = setup();
+  const target = await host.getTarget();
+  await host.drawGrid(target, job(target, "columns"));
+  doc._guides[3].at += 30;
+  assert.ok((await host.readGrids(target))[1]);
+});
+
+test("settings are kept in the file, next to the metadata already there", async () => {
+  const { mock, host, doc } = setup();
+  const target = await host.getTarget(), j = job(target, "columns");
+  await host.drawGrid(target, j);
+  assert.match(doc._xmp, /xmp:CreatorTool="Mock"/);
+  /* A new host knows nothing, as after Photoshop is reopened. */
+  const again = LG.host.createHost(mock.photoshop), g = await again.readGrids(await again.getTarget());
+  assert.deepEqual(g[1].data.settings, j.settings);
+  await again.drawGrid(target, job(target, "modular"));
+  assert.equal(doc._xmp.match(/<lasergrid:grids>/g).length, 1, "written once, not piled up");
+});
+
+test("metadata survives being rewritten by Photoshop as an attribute", () => {
+  const { intoXmp, fromXmp } = LG.host, data = { canvas: { 1: { a: `x & "y" <z>`, n: [1, 2] } } };
+  assert.deepEqual(fromXmp(intoXmp("", data)), data);
+  const json = JSON.stringify(data).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
+  const attribute = `<rdf:RDF><rdf:Description xmp:Rating="4" lasergrid:grids="${json}"/></rdf:RDF>`;
+  assert.deepEqual(fromXmp(attribute), data);
+  const next = intoXmp(attribute, { b: 1 });
+  assert.deepEqual(fromXmp(next), { b: 1 });
+  assert.match(next, /xmp:Rating="4"/);
+  assert.equal(fromXmp("<x/>"), null);
 });
 
 test("the user's work path and layer selection survive", async () => {
@@ -55,74 +211,49 @@ test("the user's work path and layer selection survive", async () => {
   mock.select(photo);
   doc._work = [{ closed: false, op: "add", points: [{ x: 1, y: 2 }, { x: 3, y: 4 }] }];
   const target = await host.getTarget(), before = JSON.stringify(doc._work);
-  await host.drawGrid(target, job(target, "columns"));
+  await host.drawGrid(target, job(target, "radial"));
   assert.equal(JSON.stringify(doc._work), before);
   assert.deepEqual(doc.activeLayers, [photo]);
   doc._work = null;
-  await host.drawGrid(target, job(target, "modular"));
+  await host.drawGrid(target, job(target, "concentric"));
   assert.equal(doc._work, null);
+  assert.ok(!mock.log.some((c) => c._obj === "get" && c._target[0]._property === "workPath" && !before), "no command about a missing path");
 });
 
-for (const [name, options] of [["empty vector masks", { emptyMask: true }], ["an origin that follows the artboard", { artboardOrigin: true }],
-  ["an origin that cannot be moved", { artboardOrigin: true, stickyOrigin: true }]]) {
-  test(`every grid lands in place despite ${name}`, async () => {
-    const { host, doc } = setup(options);
-    await host.createArtboard({ name: "Second", w: 800, h: 1000, ppi: 72 });
-    const target = await host.getTarget();
-    assert.ok(target.rect.x > 1080);
-    for (const grid of Grids.GRIDS) {
-      const j = job(target, grid.id);
-      await host.drawGrid(target, j);
-      const { layer } = (await host.readGrids(target))[1], want = LG.host.boxOf(j.paths), b = box(layer);
-      assert.equal(layer._.mask.length, j.paths.length, grid.id);
-      assert.ok(layer._.stroke && layer._.stroke.on, grid.id);
-      assert.ok(Math.abs((b[0] + b[2] - want.left - want.right) / 2) < 1.5 && Math.abs((b[1] + b[3] - want.top - want.bottom) / 2) < 1.5, grid.id);
-    }
-    if (!options.stickyOrigin && options.artboardOrigin) assert.equal(doc._origin.x, target.rect.x, "the origin is put back");
-  });
-}
+test("a missing work path is never asked for", async () => {
+  const { mock, host } = setup();
+  const target = await host.getTarget();
+  await host.drawGrid(target, job(target, "radial"));
+  assert.ok(!mock.log.some((c) => c._obj === "get" && c._target[0]._property === "workPath"));
+});
 
 test("a failure while drawing rolls the document back and reports Photoshop's message", async () => {
   const { mock, host, doc } = setup();
   const target = await host.getTarget();
   await host.drawGrid(target, job(target, "columns"));
-  mock.opt.fail = (c) => c._obj === "set" && c.to && c.to.XMPMetadataAsUTF8;
-  await assert.rejects(host.drawGrid(target, job(target, "modular")), /Made to fail/);
+  mock.opt.fail = (c) => c._obj === "make" && c._target && c._target[0]._ref === "contentLayer";
+  await assert.rejects(host.drawGrid(target, job(target, "radial")), /Made to fail/);
   mock.opt.fail = null;
-  const g = await host.readGrids(target);
-  assert.equal(doc.artboards[0].layers.length, 1);
-  assert.equal(g[1].data.settings.grid, "columns");
+  assert.equal(doc.artboards[0].layers.length, 0);
+  assert.equal(doc._guides.length, 14);
+  assert.equal((await host.readGrids(target))[1].data.settings.grid, "columns");
 });
 
 test("a busy Photoshop gives a clear message", async () => {
   const { mock, host } = setup();
   const target = await host.getTarget();
   mock.opt.busy = true;
-  await assert.rejects(host.drawGrid(target, job(target, "columns")), /Photoshop is busy/);
-});
-
-test("guides are added with the grid and only those are removed", async () => {
-  const { mock, host, doc } = setup({ artboardOrigin: true });
-  await host.createArtboard({ name: "Second", w: 800, h: 1000, ppi: 72 });
-  mock.setup(() => doc.guides.add("vertical", 5 - doc._origin.x));
-  const target = await host.getTarget(), j = job(target, "columns");
-  j.guides = G.guidePositions(j.paths);
-  await host.drawGrid(target, j);
-  assert.deepEqual(doc._guides.filter((g) => g.direction === "vertical").map((g) => Math.round(g.at)).slice(1, 3), j.guides.v.slice(0, 2).map(Math.round));
-  await host.drawGrid(target, j);
-  assert.equal(doc._guides.length, 1 + j.guides.v.length + j.guides.h.length);
-  await host.removeGrid(target, 1);
-  assert.deepEqual(doc._guides, [{ direction: "vertical", at: 5 }]);
+  await assert.rejects(host.drawGrid(target, job(target, "columns")), /Photoshop è occupato/);
 });
 
 test("works on a plain canvas", async () => {
   const { host, doc } = setup({}, false);
   const target = await host.getTarget();
   assert.equal(target.kind, "canvas");
-  await host.drawGrid(target, job(target, "columns"));
-  assert.deepEqual(doc.layers.map((l) => l.name), ["LaserGrid 1 · Columns", "Background"]);
+  await host.drawGrid(target, job(target, "radial"));
+  assert.deepEqual(doc.layers.map((l) => l.name), ["LaserGrid 1 · Radiale", "Background"]);
   assert.equal(await host.fitBackground(target), "created");
-  assert.deepEqual(doc.layers.map((l) => l.name), ["LaserGrid 1 · Columns", "Background", "Background"]);
+  assert.deepEqual(doc.layers.map((l) => l.name), ["LaserGrid 1 · Radiale", "Sfondo griglia", "Background"]);
   await host.createArtboard({ name: "A4", w: 595, h: 842, ppi: 72 });
   assert.equal((await host.getTarget()).name, "01 - A4");
 });
@@ -138,6 +269,20 @@ test("the target follows the selection and stays put when nothing is selected", 
   assert.equal((await host.getTarget()).layerId, first.id);
 });
 
+test("grids on different artboards do not mix", async () => {
+  const { mock, host, doc } = setup();
+  const first = await host.getTarget();
+  await host.drawGrid(first, job(first, "thirds"));
+  await host.createArtboard({ name: "B", w: 1080, h: 1350, ppi: 72 });
+  const second = await host.getTarget();
+  assert.deepEqual(await host.readGrids(second), {});
+  await host.drawGrid(second, job(second, "thirds"));
+  await host.removeGrid(second, 1);
+  assert.equal(doc._guides.length, 8);
+  mock.select(doc.artboards.find((b) => b.id === first.layerId));
+  assert.ok((await host.readGrids(await host.getTarget()))[1]);
+});
+
 test("fits the selected layer to the artboard", async () => {
   const { mock, host, doc } = setup();
   const target = await host.getTarget();
@@ -145,16 +290,6 @@ test("fits the selected layer to the artboard", async () => {
   mock.select(photo);
   assert.equal(await host.fitBackground(target), "fitted");
   assert.deepEqual(box(photo), [0, 0, 1080, 1350]);
-});
-
-test("a background goes below everything on the artboard", async () => {
-  const { mock, host, doc } = setup();
-  const target = await host.getTarget();
-  mock.setup(() => mock.addLayer(doc, doc.artboards[0], { name: "Text", kind: "text", box: { left: 0, top: 0, right: 1, bottom: 1 } }));
-  await host.drawGrid(target, job(target, "columns"));
-  assert.equal(await host.fitBackground(target), "created");
-  assert.deepEqual(doc.artboards[0].layers.map((l) => l.name), ["LaserGrid 1 · Columns", "Text", "Background"]);
-  assert.equal(doc.artboards[0].layers[2]._.fill, "#182d7a");
 });
 
 test("artboards and backgrounds are placed from the canvas corner, wherever the ruler origin is", async () => {
@@ -170,13 +305,24 @@ test("artboards and backgrounds are placed from the canvas corner, wherever the 
   }
 });
 
+test("a locked grid layer left by an earlier version is replaced, an unlocked one is not", async () => {
+  const { mock, host, doc } = setup();
+  mock.setup(() => {
+    mock.addLayer(doc, doc.artboards[0], { name: "LaserGrid 1 · Baseline", locked: true, box: { left: 0, top: 0, right: 9, bottom: 9 } });
+    mock.addLayer(doc, doc.artboards[0], { name: "LaserGrid 1 · Radial", box: { left: 0, top: 0, right: 9, bottom: 9 } });
+  });
+  const target = await host.getTarget();
+  await host.drawGrid(target, job(target, "columns"));
+  assert.deepEqual(doc.artboards[0].layers.map((l) => l.name), ["LaserGrid 1 · Radial"]);
+});
+
 test("detached grids are left alone afterwards", async () => {
   const { host, doc } = setup();
   const target = await host.getTarget();
-  await host.drawGrid(target, job(target, "columns"));
-  await host.releaseGrid(target, 1, "Columns");
-  await host.drawGrid(target, job(target, "modular"));
-  assert.deepEqual(doc.artboards[0].layers.map((l) => l.name), ["LaserGrid 1 · Modular", "Columns grid"]);
+  await host.drawGrid(target, job(target, "columns", { strokes: true }));
+  await host.releaseGrid(target, 1, "Colonne");
+  await host.drawGrid(target, job(target, "radial"));
+  assert.deepEqual(doc.artboards[0].layers.map((l) => l.name), ["LaserGrid 1 · Radiale", "Griglia Colonne"]);
 });
 
 test("new documents hold an artboard, or a canvas when Photoshop makes none", async () => {
@@ -196,23 +342,19 @@ test("hide all, then show all", async () => {
   assert.deepEqual(await host.toggleAll(), { count: 0, visible: true });
   await host.drawGrid(target, job(target, "columns"));
   await host.drawGrid(target, job(target, "radial", { slot: 2 }));
+  const n = doc._guides.length;
   await host.setGridVisible(target, 1, false);
   await host.toggleAll();
-  assert.ok(doc.artboards[0].layers.every((l) => !l.visible));
+  assert.equal(doc._guides.length, 0);
+  assert.equal(doc.artboards[0].layers[0].visible, false);
   await host.toggleAll();
-  assert.ok(doc.artboards[0].layers.every((l) => l.visible));
-});
-
-test("settings survive being rewritten by Photoshop as an attribute", () => {
-  const data = { a: `x & "y" <z>`, n: [1, 2] };
-  assert.deepEqual(LG.host.fromXmp(LG.host.toXmp(data)), data);
-  const json = JSON.stringify(data).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
-  assert.deepEqual(LG.host.fromXmp(`<rdf:Description lasergrid:grid="${json}"/>`), data);
-  assert.equal(LG.host.fromXmp("<x/>"), null);
+  assert.equal(doc._guides.length, n);
+  assert.equal(doc.artboards[0].layers[0].visible, true);
+  assert.equal(doc._guides.filter((g) => g.color === "#ff8a1f").length, 2, "colours come back too");
 });
 
 test("the self-test passes on a working Photoshop and reports a broken one", async () => {
-  for (const options of [{}, { emptyMask: true }, { artboardOrigin: true }]) {
+  for (const options of [{}, { emptyMask: true }, { artboardOrigin: true }, { plainGuides: true }, { roundGuides: true }]) {
     const { host, mock } = setup(options);
     const report = await LG.selfTest(host, () => {});
     assert.equal(report.failed, 0, report.text);
@@ -220,14 +362,16 @@ test("the self-test passes on a working Photoshop and reports a broken one", asy
   }
   const { host, mock } = setup();
   mock.opt.fail = (c) => c._obj === "make" && c._target && c._target[0]._ref === "contentLayer";
-  assert.ok((await LG.selfTest(host, () => {})).failed >= 28);
+  assert.ok((await LG.selfTest(host, () => {})).failed >= 12);
+  const other = setup({ noMetadata: true });
+  assert.match((await LG.selfTest(other.host, () => {})).text, /ERRORE +Impostazioni nel documento/);
 });
 
 test("there are 55 formats with unique names, and search finds them", () => {
   const { FORMATS, find } = LG.formats;
   assert.equal(FORMATS.length, 55);
   assert.equal(new Set(FORMATS.map((f) => f.id)).size, 55);
-  assert.deepEqual(find(FORMATS, "insta port", "all").map((f) => f.name), ["Instagram Portrait Post"]);
+  assert.deepEqual(find(FORMATS, "insta vert", "all").map((f) => f.name), ["Instagram verticale"]);
   assert.deepEqual(find(FORMATS, "210x297", "all").map((f) => f.name), ["A4"]);
   assert.equal(find(FORMATS, "", "ads").length, 6);
 });
@@ -254,7 +398,7 @@ test("the trace survives a crash and names the step it happened in", async () =>
   LG.trace.idle();
   assert.equal(LG.createTrace(fs).interrupted, false, "a finished session is not reported");
   mock.opt.fail = (c) => { if (c._obj === "make" && c._target && c._target[0]._ref === "contentLayer") { mock.crash = file; } return false; };
-  await host.drawGrid(target, job(target, "modular"));
+  await host.drawGrid(target, job(target, "radial"));
   file = mock.crash;
   const next = LG.createTrace(fs);
   assert.equal(next.interrupted, true);

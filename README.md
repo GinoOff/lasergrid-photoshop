@@ -1,56 +1,57 @@
 # LaserGrid per Photoshop
 
-Pannello UXP per Adobe Photoshop con 28 griglie di layout e 55 formati di artboard, in anteprima diretta sul documento. Riproduce le funzioni di [Gridlaser](https://gridlaser.gumroad.com/l/gridlaser), che esiste solo per Illustrator. È un progetto indipendente: codice, nome e grafica sono originali e non c'è alcun legame con Gridlaser Studio.
+Pannello UXP per Adobe Photoshop con 28 griglie di layout, create come **guide vere di Photoshop**, e 55 formati di tavola da disegno. Riproduce le funzioni di [Gridlaser](https://gridlaser.gumroad.com/l/gridlaser), che esiste solo per Illustrator. È un progetto indipendente: codice, nome e grafica sono originali e non c'è alcun legame con Gridlaser Studio.
 
-![Il pannello con tre artboard](docs/preview.png)
+![Il pannello con la griglia Colonne](docs/preview.png)
 
 *Immagine presa dall'anteprima nel browser (`npm run preview`), non da Photoshop.*
 
-> **Stato (1.0.2):** l'elenco delle griglie funziona in Photoshop, ma cliccando una griglia Photoshop si chiude. La causa non è ancora nota: la 1.0.2 serve a individuarla e toglie alcuni comandi sospetti. I test automatici usano un Photoshop simulato e non riproducono il problema.
+> **Stato (1.1.0):** la 1.0.2 crea le griglie in Photoshop senza più chiuderlo. La 1.1.0 passa alle guide vere, riscrive la gestione dei clic e traduce tutto in italiano: queste novità sono provate solo con un Photoshop simulato.
 
 ## Installazione
 
 Serve Photoshop 24.2 (febbraio 2023) o successivo, su Windows o macOS.
 
 1. Scarica [`dist/LaserGrid.ccx`](dist/LaserGrid.ccx) e fai doppio clic: lo installa l'app Creative Cloud, che avvisa che il plugin non viene dal Marketplace.
-2. In Photoshop apri **Plugin › LaserGrid › LaserGrid**.
+2. In Photoshop apri **Plug-in › LaserGrid › LaserGrid**.
 
 In alternativa, con [UXP Developer Tool](https://developer.adobe.com/photoshop/uxp/2022/guides/devtool/): **Add Plugin**, scegli `plugin/manifest.json`, poi **Load**.
 
-Dopo l'installazione apri il menu del pannello e scegli **Run Self-Test**: in un documento temporaneo prova tutte le griglie e le altre funzioni, poi mostra un resoconto da copiare.
+### Se qualcosa non va
 
-### Se Photoshop si chiude
-
-Il plugin annota su disco ogni passo prima di eseguirlo. Riapri Photoshop e il pannello: un avviso giallo indica gli ultimi passi, e **Details** mostra l'elenco completo. Se l'avviso non compare, lo stesso elenco è nel menu del pannello, alla voce **Show Last Session**.
+- **Esegui la verifica**, nel menu del pannello, prova tutte le funzioni in un documento temporaneo e mostra un resoconto da copiare.
+- **Mostra il registro**, nello stesso menu, elenca gli ultimi passi del plugin. Sono scritti su disco prima di essere eseguiti: se Photoshop si chiude, alla riapertura un avviso giallo dice dove si è fermato.
 
 ## Uso
 
-**Grids.** Seleziona un artboard, o un livello al suo interno, e clicca una griglia. I campi aggiornano subito il disegno. Frecce su e giù cambiano il valore, con Maiusc di dieci in dieci. L'icona della catena separa i due margini o i due gutter.
+**Griglie.** Seleziona una tavola da disegno, o un livello al suo interno, e fai clic su una griglia. I campi aggiornano subito il risultato. Frecce su e giù cambiano il valore, con Maiusc di dieci in dieci. L'icona della catena separa i due margini o i due spazi.
 
-- **Add second grid**: due griglie sullo stesso artboard, gestite separatamente.
-- **Copy / Paste**: porta una griglia su un altro artboard.
-- **Create as strokes** (per i punti, **filled dots**): livello sbloccato, da modificare come qualsiasi forma. **Detach from panel** lo stacca, così il pannello non lo sostituisce più.
-- **Line and guides**: colore, spessore e, per le griglie fatte solo di linee orizzontali e verticali, anche le guide di Photoshop.
-- **Save Custom Grid**: salva le impostazioni nella scheda **Custom**.
-- **Bento**: trascina sulle celle per unirle, clicca un riquadro per dividerlo.
+Per agganciare i livelli alle guide servono **Visualizza › Effetto calamita** e **Visualizza › Aggancia a › Guide** attivi.
 
-**Artboards.** Scegli un formato o scrivi le misure, poi **Create Artboard**. **Fit Background** adatta il livello selezionato all'artboard; se non c'è un livello adatto, crea uno sfondo con il colore di primo piano.
+- **Aggiungi seconda griglia**: due griglie sulla stessa tavola, con colori diversi e gestite separatamente.
+- **Copia / Incolla**: porta una griglia su un'altra tavola.
+- **Crea come tracciati** (per i punti, **punti pieni**): un livello forma modificabile al posto delle guide. **Stacca dal pannello** lo rende definitivo.
+- **Colore e linee**: colore delle guide e, dove ci sono linee disegnate, spessore.
+- **Salva griglia**: conserva le impostazioni in **Le mie**.
+- **Bento**: trascina sulle celle per unirle, fai clic su un riquadro per dividerlo.
 
-Il comando **Plugin › LaserGrid › Show or Hide All Grids** nasconde o mostra tutte le griglie del documento.
+**Tavole.** Scegli un formato o scrivi le misure, poi **Crea tavola da disegno**. **Adatta sfondo** adatta il livello selezionato alla tavola; se non c'è un livello adatto, crea uno sfondo con il colore di primo piano.
 
-## Differenze rispetto a Illustrator
+Il comando **Plug-in › LaserGrid › Mostra o nascondi le griglie** agisce su tutto il documento.
 
-- **Le griglie compaiono nelle esportazioni e in stampa.** Le guide di Photoshop possono essere solo rette orizzontali o verticali, quindi cerchi, spirali e diagonali non si possono fare come guide. Ogni griglia è un livello forma vettoriale bloccato: nascondile prima di esportare.
-- Ogni ridisegno è un passo nella cronologia di Photoshop.
-- Le impostazioni sono salvate nel livello della griglia, quindi restano nel PSD e seguono gli artboard duplicati.
-- Se ridimensioni un artboard, il pannello propone di aggiornare la griglia; non lo fa da solo.
+## Limiti di Photoshop
+
+- **Le guide sono solo rette orizzontali o verticali e attraversano tutto il documento**, non solo la tavola attiva. 16 griglie su 28 diventano soltanto guide. Le altre 12 hanno curve o linee oblique, che finiscono su un livello forma bloccato: si vede nelle esportazioni e non fa da calamita. Dove possibile si aggiungono guide per il centro e per le linee dritte.
+- Photoshop non può nascondere una singola guida: l'occhio del pannello toglie le guide della griglia e poi le rimette.
+- Ogni ridisegno è un passo nella cronologia.
+- Le impostazioni sono salvate nei metadati del documento, quindi restano nel PSD.
 
 ## Cosa è ricostruito e cosa no
 
 Il riferimento sono la pagina e le immagini pubbliche di Gridlaser. Per 14 combinazioni di impostazioni visibili in quelle immagini, il numero di tracciati coincide. Sono invece scelte di questo progetto, perché non visibili:
 
-- i nomi *Manuscript* e *Header & Footer*;
-- i campi di *Diagonal* e i valori iniziali di diverse griglie;
+- le griglie *Manoscritto* e *Testata e piede*, di cui si vede solo la forma;
+- i campi di *Diagonale* e i valori iniziali di diverse griglie;
 - l'elenco esatto dei 55 formati (il numero è lo stesso).
 
 ## Sviluppo
@@ -68,6 +69,6 @@ Serve Node 20 o successivo. Il plugin non ha dipendenze né passaggi di compilaz
 | --- | --- |
 | `grids.js`, `geometry.js`, `bento.js` | Le griglie e i loro campi, senza dipendenze da Photoshop |
 | `host.js` | Tutto ciò che parla con Photoshop |
-| `panel.js` | L'interfaccia |
-| `selftest.js`, `trace.js` | Il controllo da eseguire dentro Photoshop e il registro dei passi |
+| `panel.js`, `ui.js` | L'interfaccia e i suoi controlli |
+| `selftest.js`, `trace.js` | La verifica da eseguire dentro Photoshop e il registro |
 | `formats.js`, `store.js`, `units.js`, `main.js` | Formati, preset salvati, unità di misura, avvio |
