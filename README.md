@@ -6,7 +6,7 @@ Pannello UXP per Adobe Photoshop con 28 griglie di layout e 55 formati di artboa
 
 *Immagine presa dall'anteprima nel browser (`npm run preview`), non da Photoshop.*
 
-> **Stato (1.0.1):** la 1.0.0 faceva chiudere Photoshop e mostrava solo due griglie. La 1.0.1 corregge l'elenco e toglie le cause sospette del crash, ma non è ancora stata confermata in Photoshop: i test automatici usano un Photoshop simulato.
+> **Stato (1.0.2):** l'elenco delle griglie funziona in Photoshop, ma cliccando una griglia Photoshop si chiude. La causa non è ancora nota: la 1.0.2 serve a individuarla e toglie alcuni comandi sospetti. I test automatici usano un Photoshop simulato e non riproducono il problema.
 
 ## Installazione
 
@@ -21,7 +21,7 @@ Dopo l'installazione apri il menu del pannello e scegli **Run Self-Test**: in un
 
 ### Se Photoshop si chiude
 
-Il plugin annota su disco ogni passo prima di eseguirlo. Riapri Photoshop e il pannello: un avviso giallo indica l'ultimo passo, e **Details** mostra l'elenco completo. Se l'avviso non compare, lo stesso elenco è nel menu del pannello, alla voce **Show Last Session**.
+Il plugin annota su disco ogni passo prima di eseguirlo. Riapri Photoshop e il pannello: un avviso giallo indica gli ultimi passi, e **Details** mostra l'elenco completo. Se l'avviso non compare, lo stesso elenco è nel menu del pannello, alla voce **Show Last Session**.
 
 ## Uso
 

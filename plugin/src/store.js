@@ -2,7 +2,7 @@
 (function (root) {
   const LG = (root.LG = root.LG || {});
   const KEY = "lasergrid.v1";
-  const EMPTY = { grids: [], formats: [], unit: "px", ppi: null, tab: "grids" };
+  const EMPTY = { grids: [], formats: [], unit: "px", ppi: null, tab: "grids", works: false };
 
   function createStore(storage) {
     let data = Object.assign({}, EMPTY);

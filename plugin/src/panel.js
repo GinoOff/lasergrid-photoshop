@@ -143,6 +143,26 @@
       children.flat().forEach((c) => { if (c) node.appendChild(c); });
       if (top) node.scrollTop = top;
     };
+    const pause = (ms) => new Promise((done) => setTimeout(done, ms));
+
+    /*
+     * Until a first grid has been drawn on this computer the panel takes its time: parts appear
+     * one by one and drawing starts after them. If Photoshop closes, both the frozen window and
+     * the trace show how far it got.
+     */
+    const STEP = 80;
+    let filling = 0;
+    async function fillSlowly(node, parts) {
+      const turn = ++filling;
+      fill(node);
+      for (const part of parts) {
+        LG.trace.step("show " + (part.className || part.tagName).toLowerCase());
+        node.appendChild(part);
+        await pause(STEP);
+        if (turn !== filling) return;
+      }
+    }
+
     /* Shows one child, leaving it in place when it is already there. */
     const show = (node, child) => { if (node.firstChild !== child || node.childNodes.length !== 1) fill(node, child); };
     const mark = (node, cls, on) => { const c = cls + (on ? " on" : ""); if (node.className !== c) node.className = c; };
@@ -208,6 +228,7 @@
         S.grids = await host.readGrids(target);
         if (S.outdated && S.tab === "grids") renderSettings();
       }
+      if (!store.get("works")) store.set("works", true);
       say(`Updated grid: ${paths.length} path${paths.length === 1 ? "" : "s"}.`);
     }
 
@@ -239,12 +260,24 @@
     }
 
     function chooseGrid(id) {
-      LG.trace.step("chose " + id);
       if (!needTarget()) return;
+      LG.trace.step("chose " + id);
       applyConfig(S.slot, Object.assign({ grid: id }, memory[memoryKey(S.slot, id)]));
-      renderList(); renderSettings();
+      renderList();
+      if (!store.get("works")) { firstGrid(); return; }
+      renderSettings();
       if (ui.settings.scrollTop) ui.settings.scrollTop = 0;
       draw(S.slot, 0);
+    }
+
+    async function firstGrid() {
+      const slot = S.slot, c = config(), target = S.target;
+      say("Preparing…");
+      await pause(STEP * 2);
+      await fillSlowly(ui.settings, settingsParts());
+      if (config() !== c || S.target !== target) { LG.trace.idle(); return; }
+      LG.trace.step("panel ready, drawing");
+      draw(slot, STEP * 3);
     }
 
     function useConfig(given) {
@@ -476,7 +509,11 @@
     }
 
     function renderSettings() {
-      if (S.tab === "artboards") { renderArtboardSettings(); return; }
+      filling++;
+      if (S.tab === "artboards") renderArtboardSettings(); else fill(ui.settings, settingsParts());
+    }
+
+    function settingsParts() {
       const c = config(), parts = [];
       if (S.crash) parts.push(crashNotice());
       if (S.second) {
@@ -489,8 +526,7 @@
         parts.push(empty(S.slot === 2 ? "Pick the second grid from the list above." : S.target ? "Pick a grid from the list above." : "Open a document, or create one in the Artboards tab."));
         if (S.clipboard && S.target) parts.push(el("div", { class: "actions" }, button("btn small", () => useConfig(S.clipboard), null, "Paste grid")));
         if (S.second) parts.push(checkbox("Add second grid", true, () => setSecond(false)));
-        fill(ui.settings, parts);
-        return;
+        return parts;
       }
 
       const grid = Grids.byId[c.grid], shown = S.grids[S.slot], hidden = shown && !shown.visible;
@@ -527,7 +563,7 @@
       parts.push(saveBox("Save Custom Grid", "Name", (name) => {
         store.add("grids", { name, config: copy(c) });
       }));
-      fill(ui.settings, parts);
+      return parts;
     }
 
     function fieldFor(f, c, set) {
@@ -686,8 +722,8 @@
     /* Shown when the last session stopped halfway through something. */
     function crashNotice() {
       return el("div", { class: "notice" },
-        el("div", null, "Photoshop closed while LaserGrid was working. Last step:"),
-        el("div", { class: "notice-step" }, S.crash[S.crash.length - 1]),
+        el("div", null, "Photoshop closed while LaserGrid was working. Last steps:"),
+        el("div", { class: "notice-step" }, S.crash.slice(-4).join(" → ")),
         el("div", { class: "actions" }, button("btn small", lastRun, null, "Details"), button("btn small", () => { S.crash = null; renderSettings(); }, null, "Dismiss")));
     }
 

@@ -29,7 +29,7 @@
     try { fs = require("fs"); } catch (e) { /* works without the trace */ }
     LG.trace = LG.createTrace(fs);
     const uxp = require("uxp"), version = (uxp.host && uxp.host.version) || "?", engine = (uxp.versions && uxp.versions.uxp) || "?";
-    LG.trace.step(`LaserGrid 1.0.1, Photoshop ${version}, ${engine}`);
+    LG.trace.step(`LaserGrid 1.0.2, Photoshop ${version}, ${engine}`);
     panel = LG.createPanel(mount, LG.host.createHost(require("photoshop")), LG.createStore(window.localStorage));
     LG.trace.idle();
   } catch (e) {

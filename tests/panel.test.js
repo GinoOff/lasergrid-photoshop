@@ -21,13 +21,14 @@ async function open(boards) {
     card: (name) => ui.locator(".list .card", { hasText: new RegExp("^" + name) }).first(),
     input: (label) => ui.locator(".field", { hasText: label }).locator("input").first(),
     check: (label) => ui.locator(".check", { hasText: label }),
-    /* Waits until the panel has sent nothing but reads to Photoshop for a while. */
+    /* Waits until the panel's trace says idle and nothing but reads has reached Photoshop for a while. */
     async settle() {
       await page.evaluate(async () => {
         const { log } = window.preview.mock, writes = () => log.filter((c) => c._obj !== "get").length;
         for (let quiet = 0, n = writes(); quiet < 300; quiet += 50) {
           await new Promise((done) => setTimeout(done, 50));
-          if (writes() !== n) { n = writes(); quiet = 0; }
+          const busy = !/idle\n$/.test(localStorage.getItem("file:plugin-data:/last-run.txt"));
+          if (busy || writes() !== n) { n = writes(); quiet = 0; }
         }
       });
     },
@@ -100,13 +101,27 @@ test("after a crash the panel says where it happened", async () => {
   assert.match(log, /idle\n$/);
   await t.page.evaluate(() => localStorage.setItem("file:plugin-data:/last-run.txt", "LaserGrid\nchose columns\nmake contentLayer\n"));
   await t.page.reload();
-  assert.equal(await t.ui.locator(".notice-step").textContent(), "make contentLayer");
+  assert.equal(await t.ui.locator(".notice-step").textContent(), "LaserGrid → chose columns → make contentLayer");
   await t.button("Details").click();
   assert.match(await t.ui.locator(".report").inputValue(), /chose columns/);
   await t.button("Close").click();
   await t.button("Dismiss").click();
   await t.settle();
   assert.equal(await t.ui.locator(".notice").count(), 0);
+});
+
+test("the first grid is drawn step by step, later ones at once", async () => {
+  const t = await open(1);
+  await t.card("Columns").click();
+  await t.settle();
+  const log = await t.page.evaluate(() => localStorage.getItem("file:plugin-data:/last-run.txt"));
+  assert.match(log, /chose columns\nshow title-row\nshow actions\nshow field-row\n(show .*\n)+panel ready, drawing\n/);
+  assert.equal((await t.grid(0, 1)).paths, 6);
+  await t.card("Modular").click();
+  await t.settle();
+  const next = await t.page.evaluate(() => localStorage.getItem("file:plugin-data:/last-run.txt"));
+  assert.match(next, /chose modular\nLaserGrid: Modular\n/);
+  assert.deepEqual(t.errors, []);
 });
 
 test("fields redraw while typing, with arrows and with keys, and refuse nonsense", async () => {

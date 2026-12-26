@@ -16,6 +16,7 @@
     const constants = {
       Direction: { VERTICAL: "vertical", HORIZONTAL: "horizontal" },
       ElementPlacement: { PLACEBEFORE: "placeBefore", PLACEAFTER: "placeAfter", PLACEINSIDE: "placeInside" },
+      PathKind: { WORKPATH: "workPathIndex" },
       LayerKind: { GROUP: "group", TEXT: "text", ARTBOARD: "artboard", SOLIDFILL: "solidColor", NORMAL: "pixel" },
       AnchorPosition: { TOPLEFT: "top-left" },
       NewDocumentMode: { RGB: "RGBColorMode" }, DocumentFill: { WHITE: "white" },
@@ -92,6 +93,7 @@
         };
       }
       get layers() { return this._layers; }
+      get pathItems() { return this._work ? [{ kind: "workPathIndex", name: "Tracciato di lavoro" }] : []; }
       get artboards() { return this._layers.filter((l) => l._.artboard); }
       get activeLayers() { return this._active.slice(); }
       all(list) { return (list || this._layers).reduce((o, l) => o.concat([l], l._.layers ? this.all(l._.layers) : []), []); }

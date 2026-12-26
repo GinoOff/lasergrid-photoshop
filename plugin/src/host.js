@@ -141,13 +141,18 @@
 
     let working = false;
 
-    /* batchPlay reports most failures as a result object instead of throwing. */
+    /*
+     * Commands go to Photoshop one at a time, so the trace names the exact one that was running.
+     * batchPlay reports most failures as a result object instead of throwing.
+     */
     async function play(...commands) {
-      if (working) LG.trace.step(commands.map(label).join(", "));
-      const quiet = { _options: { dialogOptions: "dontDisplay" } };
-      const results = await action.batchPlay(commands.map((c) => Object.assign({}, c, quiet)), {});
-      const failed = results.find((r) => r && r._obj === "error");
-      if (failed) throw new Error(failed.message || "Photoshop refused the command.");
+      const results = [];
+      for (const c of commands) {
+        if (working) LG.trace.step(label(c));
+        const [r] = await action.batchPlay([Object.assign({}, c, { _options: { dialogOptions: "dontDisplay" } })], {});
+        if (r && r._obj === "error") throw new Error(r.message || "Photoshop refused the command.");
+        results.push(r || {});
+      }
       return results;
     }
 
@@ -299,15 +304,18 @@
      */
     async function makeShape(doc, paths, style) {
       await fromTopLeft(doc, (origin) => shapeFromPaths(doc, shift(paths, -origin.x, -origin.y), style));
-      const layer = list(doc.activeLayers)[0];
       LG.trace.step("check position");
+      const layer = list(doc.activeLayers)[0];
       await settle(layer, paths, style.filled ? 0 : style.weight);
       return layer;
     }
 
     async function shapeFromPaths(doc, paths, style) {
       const stroke = strokeStyle(style, doc.resolution);
-      const saved = await attempt({ _obj: "get", _target: [WORK_PATH, { _ref: "document", _id: doc.id }] });
+      /* Asked for only when there is one: a command about a missing path has no safe answer. */
+      LG.trace.step("look for a work path");
+      const busy = list(doc.pathItems).some((p) => p.kind === constants.PathKind.WORKPATH);
+      const saved = busy && await attempt({ _obj: "get", _target: [WORK_PATH, { _ref: "document", _id: doc.id }] });
       const ownPath = saved && saved[0].pathContents;
       try {
         await play({ _obj: "set", _target: [WORK_PATH], to: pathClass(paths) }, { _obj: "select", _target: [WORK_PATH] });
@@ -399,8 +407,10 @@
      */
     function drawGrid(target, job) {
       return modal(`${PREFIX}: ${job.title}`, target.docId, async () => {
+        LG.trace.step("read layers");
         const doc = targetDocument(target);
         const old = (await readGrids(target))[job.slot];
+        LG.trace.step("read selected layers");
         const before = list(doc.activeLayers).map((l) => l.id);
         /* The new layer goes into the active artboard. */
         if (target.kind === "artboard") await selectLayers([target.layerId]);
