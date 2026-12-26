@@ -15,7 +15,7 @@
 (function (root) {
   const LG = (root.LG = root.LG || {});
   const G = LG.geometry, B = LG.bento, U = LG.units;
-  const { EPS, PHI, line, rect } = G;
+  const { EPS, PHI, line, rect } = G, { t } = LG.i18n;
 
   const MAX_PATHS = 1500;
   const MAX_DOTS = 1000;
@@ -26,8 +26,8 @@
   const len = (key, label, min) => ({ type: "len", key, label, min: min || 0 });
   const select = (key, label, options) => ({ type: "select", key, label, options });
   const list = (key, label) => ({ type: "list", key, label });
-  const MARGIN = { type: "pair", key: "margin", label: "Margine", a: "Sopra e sotto", b: "Ai lati", min: 0 };
-  const GUTTERS = { type: "pair", key: "gutter", label: "Spazio", a: "Tra colonne", b: "Tra righe", min: 0 };
+  const MARGIN = { type: "pair", key: "margin", label: "Margin", a: "Top and bottom", b: "Left and right", min: 0 };
+  const GUTTERS = { type: "pair", key: "gutter", label: "Gutter", a: "Between columns", b: "Between rows", min: 0 };
 
   /* Starting lengths are given for a 1080 px wide artboard and scaled to the real one. */
   const L = (px) => ({ px });
@@ -36,7 +36,7 @@
   /* The area left inside the margins. */
   function inside(area, margin) {
     const r = { x: area.x + margin.b, y: area.y + margin.a, w: area.w - 2 * margin.b, h: area.h - 2 * margin.a };
-    if (r.w <= 1 || r.h <= 1) throw new Error("I margini non lasciano spazio alla griglia.");
+    if (r.w <= 1 || r.h <= 1) throw new Error(t("The margins leave no room for the grid."));
     return r;
   }
 
@@ -44,7 +44,7 @@
   function divide(start, length, weights, gap) {
     const free = length - gap * (weights.length - 1);
     const sum = weights.reduce((a, b) => a + b, 0);
-    if (free / length <= 0.001 || !(sum > 0)) throw new Error("Gli spazi non lasciano posto alla griglia.");
+    if (free / length <= 0.001 || !(sum > 0)) throw new Error(t("The gutters leave no room for the grid."));
     let at = start;
     return weights.map((w) => {
       const part = { at, size: (free * w) / sum };
@@ -72,15 +72,15 @@
   const diagonals = (r) => [line(r.x, r.y, r.x + r.w, r.y + r.h), line(r.x, r.y + r.h, r.x + r.w, r.y)];
 
   const RATIOS = {
-    root2: ["Radice di 2", Math.SQRT2], root3: ["Radice di 3", Math.sqrt(3)], root4: ["Radice di 4", 2], root5: ["Radice di 5", Math.sqrt(5)],
-    golden: ["Aurea", PHI], "1:1": ["1:1", 1], "5:4": ["5:4", 5 / 4], "4:3": ["4:3", 4 / 3], "3:2": ["3:2", 3 / 2],
+    root2: ["Root 2", Math.SQRT2], root3: ["Root 3", Math.sqrt(3)], root4: ["Root 4", 2], root5: ["Root 5", Math.sqrt(5)],
+    golden: ["Golden", PHI], "1:1": ["1:1", 1], "5:4": ["5:4", 5 / 4], "4:3": ["4:3", 4 / 3], "3:2": ["3:2", 3 / 2],
     "16:9": ["16:9", 16 / 9], "2:1": ["2:1", 2], "21:9": ["21:9", 21 / 9],
   };
 
   const GRIDS = [
     {
-      id: "columns", name: "Colonne",
-      fields: [int("columns", "Colonne", 1, 100), len("gutter", "Spazio"), MARGIN],
+      id: "columns", name: "Columns",
+      fields: [int("columns", "Columns", 1, 100), len("gutter", "Gutter"), MARGIN],
       start: () => ({ columns: 6, gutter: L(25), margin: P(20) }),
       build(area, p) {
         const r = inside(area, p.margin);
@@ -88,9 +88,9 @@
       },
     },
     {
-      id: "modular", name: "Modulare",
-      fields: [int("columns", "Colonne", 1, 100), int("rows", "Righe", 1, 100), MARGIN, GUTTERS,
-        select("style", "Stile", [["lines", "Linee"], ["modules", "Moduli"]])],
+      id: "modular", name: "Modular",
+      fields: [int("columns", "Columns", 1, 100), int("rows", "Rows", 1, 100), MARGIN, GUTTERS,
+        select("style", "Style", [["lines", "Lines"], ["modules", "Modules"]])],
       start: () => ({ columns: 5, rows: 5, margin: P(30), gutter: P(22), style: "lines" }),
       build(area, p) {
         const r = inside(area, p.margin);
@@ -102,10 +102,10 @@
       },
     },
     {
-      id: "concentric", keys: "vertices", center: (p) => p.origin === "center", name: "Concentrica",
-      fields: [int("circles", "Cerchi", 1, 200), MARGIN, select("origin", "Origine", [
-        ["center", "Centro"], ["top", "In alto"], ["right", "A destra"], ["bottom", "In basso"], ["left", "A sinistra"],
-        ["tl", "Alto sinistra"], ["tr", "Alto destra"], ["br", "Basso destra"], ["bl", "Basso sinistra"]])],
+      id: "concentric", keys: "vertices", center: (p) => p.origin === "center", name: "Concentric",
+      fields: [int("circles", "Circles", 1, 200), MARGIN, select("origin", "Origin", [
+        ["center", "Center"], ["top", "Top edge"], ["right", "Right edge"], ["bottom", "Bottom edge"], ["left", "Left edge"],
+        ["tl", "Top left"], ["tr", "Top right"], ["br", "Bottom right"], ["bl", "Bottom left"]])],
       start: () => ({ circles: 8, margin: P(0), origin: "center" }),
       build(area, p) {
         const r = inside(area, p.margin), q = Math.PI / 2;
@@ -125,8 +125,8 @@
       },
     },
     {
-      id: "radial", keys: "both", center: () => true, name: "Radiale",
-      fields: [int("rays", "Raggi", 2, 360), num("angle", "Angolo (°)", -360, 360, 1), MARGIN],
+      id: "radial", keys: "both", center: () => true, name: "Radial",
+      fields: [int("rays", "Rays", 2, 360), num("angle", "Angle (°)", -360, 360, 1), MARGIN],
       start: () => ({ rays: 12, angle: 0, margin: P(0) }),
       build(area, p) {
         const r = inside(area, p.margin), cx = r.x + r.w / 2, cy = r.y + r.h / 2, a0 = (p.angle * Math.PI) / 180;
@@ -138,7 +138,7 @@
       },
     },
     {
-      id: "armature", keys: "both", center: () => true, name: "Armatura del rettangolo",
+      id: "armature", keys: "both", center: () => true, name: "Rectangle Armature",
       fields: [MARGIN],
       start: () => ({ margin: P(0) }),
       build(area, p) {
@@ -151,8 +151,8 @@
       },
     },
     {
-      id: "goldenFrames", name: "Cornici auree",
-      fields: [int("frames", "Cornici", 1, 20), MARGIN],
+      id: "goldenFrames", name: "Golden Frames",
+      fields: [int("frames", "Frames", 1, 20), MARGIN],
       start: () => ({ frames: 6, margin: P(0) }),
       build(area, p) {
         const r = inside(area, p.margin);
@@ -164,8 +164,8 @@
     },
     {
       id: "bento", name: "Bento",
-      fields: [int("columns", "Colonne", 1, 16), int("rows", "Righe", 1, 16), MARGIN, GUTTERS, len("radius", "Raggio"),
-        { type: "bento", key: "tiles", label: "Disposizione" }],
+      fields: [int("columns", "Columns", 1, 16), int("rows", "Rows", 1, 16), MARGIN, GUTTERS, len("radius", "Radius"),
+        { type: "bento", key: "tiles", label: "Layout" }],
       start: () => ({ columns: 4, rows: 4, margin: P(40), gutter: P(24), radius: 0, tiles: B.START.map((t) => Object.assign({}, t)) }),
       build(area, p) {
         const r = inside(area, p.margin);
@@ -178,8 +178,8 @@
       },
     },
     {
-      id: "hierarchical", name: "Gerarchica",
-      fields: [list("rows", "Proporzioni righe"), len("gutter", "Spazio"), MARGIN],
+      id: "hierarchical", name: "Hierarchical",
+      fields: [list("rows", "Row proportions"), len("gutter", "Gutter"), MARGIN],
       start: () => ({ rows: [1, 6, 1, 2], gutter: L(25), margin: P(0) }),
       build(area, p) {
         const r = inside(area, p.margin);
@@ -187,8 +187,8 @@
       },
     },
     {
-      id: "asymmetrical", name: "Colonne asimmetriche",
-      fields: [list("columns", "Proporzioni colonne"), len("gutter", "Spazio"), MARGIN],
+      id: "asymmetrical", name: "Asymmetrical Columns",
+      fields: [list("columns", "Column proportions"), len("gutter", "Gutter"), MARGIN],
       start: () => ({ columns: [1, 2, 1], gutter: L(25), margin: P(0) }),
       build(area, p) {
         const r = inside(area, p.margin);
@@ -196,8 +196,8 @@
       },
     },
     {
-      id: "compound", name: "Colonne composte",
-      fields: [int("first", "Colonne 1", 1, 60), int("second", "Colonne 2", 1, 60), len("gutter", "Spazio"), MARGIN],
+      id: "compound", name: "Compound Columns",
+      fields: [int("first", "Columns 1", 1, 60), int("second", "Columns 2", 1, 60), len("gutter", "Gutter"), MARGIN],
       start: () => ({ first: 3, second: 4, gutter: 0, margin: P(0) }),
       build(area, p) {
         const r = inside(area, p.margin);
@@ -206,24 +206,24 @@
       },
     },
     {
-      id: "manuscript", name: "Manoscritto",
-      fields: [len("top", "Sopra"), len("bottom", "Sotto"), len("left", "Sinistra"), len("right", "Destra")],
+      id: "manuscript", name: "Manuscript",
+      fields: [len("top", "Top"), len("bottom", "Bottom"), len("left", "Left"), len("right", "Right")],
       start: () => ({ top: L(60), bottom: L(60), left: L(60), right: L(60) }),
       build(area, p) {
         const r = { x: area.x + p.left, y: area.y + p.top, w: area.w - p.left - p.right, h: area.h - p.top - p.bottom };
-        if (r.w <= 1 || r.h <= 1) throw new Error("I margini non lasciano spazio alla griglia.");
+        if (r.w <= 1 || r.h <= 1) throw new Error(t("The margins leave no room for the grid."));
         return [rect(r)];
       },
     },
     {
-      id: "headerFooter", name: "Testata e piede",
-      fields: [int("columns", "Colonne", 1, 60), len("header", "Testata"), len("footer", "Piede"), len("gutter", "Spazio"), MARGIN],
+      id: "headerFooter", name: "Header & Footer",
+      fields: [int("columns", "Columns", 1, 60), len("header", "Header"), len("footer", "Footer"), len("gutter", "Gutter"), MARGIN],
       start: () => ({ columns: 6, header: L(160), footer: L(110), gutter: L(25), margin: P(20) }),
       build(area, p) {
         const r = inside(area, p.margin), g = p.gutter;
         const top = p.header > 0 ? p.header + g : 0, bottom = p.footer > 0 ? p.footer + g : 0;
         const body = { x: r.x, y: r.y + top, w: r.w, h: r.h - top - bottom };
-        if (body.h <= 1) throw new Error("Testata e piede non lasciano spazio alle colonne.");
+        if (body.h <= 1) throw new Error(t("The header and footer leave no room for the columns."));
         const rects = columnCells(body, divide(body.x, body.w, equal(p.columns), g));
         if (p.header > 0) rects.unshift({ x: r.x, y: r.y, w: r.w, h: p.header });
         if (p.footer > 0) rects.push({ x: r.x, y: r.y + r.h - p.footer, w: r.w, h: p.footer });
@@ -231,8 +231,8 @@
       },
     },
     {
-      id: "baseline", name: "Linee di base",
-      fields: [len("leading", "Interlinea", 0.01), MARGIN],
+      id: "baseline", name: "Baseline",
+      fields: [len("leading", "Leading", 0.01), MARGIN],
       start: () => ({ leading: L(62), margin: P(22) }),
       build(area, p) {
         const r = inside(area, p.margin), n = Math.floor(r.h / p.leading + 1e-6) + 1;
@@ -241,13 +241,13 @@
       },
     },
     {
-      id: "spread", name: "Doppia pagina",
-      fields: [int("columns", "Colonne/pag.", 1, 40), len("gutter", "Spazio"), len("inner", "Interno"),
-        { type: "pair", key: "margin", label: "Esterno", a: "Sopra e sotto", b: "Esterno", min: 0 }],
+      id: "spread", name: "Editorial Spread",
+      fields: [int("columns", "Columns/page", 1, 40), len("gutter", "Gutter"), len("inner", "Inner"),
+        { type: "pair", key: "margin", label: "Outer", a: "Top and bottom", b: "Outer", min: 0 }],
       start: () => ({ columns: 6, gutter: L(20), inner: L(40), margin: P(50) }),
       build(area, p) {
         const half = area.w / 2, m = p.margin, w = half - m.b - p.inner, h = area.h - 2 * m.a;
-        if (w <= 1 || h <= 1) throw new Error("I margini non lasciano spazio alla griglia.");
+        if (w <= 1 || h <= 1) throw new Error(t("The margins leave no room for the grid."));
         const page = (x) => columnCells({ x, y: area.y + m.a, w, h }, divide(x, w, equal(p.columns), p.gutter));
         const left = page(area.x + m.b), right = page(area.x + half + p.inner);
         const spine = line(area.x + half, area.y, area.x + half, area.y + area.h);
@@ -255,13 +255,13 @@
       },
     },
     {
-      id: "thirds", name: "Regola dei terzi",
+      id: "thirds", name: "Rule of Thirds",
       fields: [MARGIN],
       start: () => ({ margin: P(0) }),
       build: (area, p) => evenSplit(inside(area, p.margin), 3),
     },
     {
-      id: "goldenSection", name: "Sezione aurea",
+      id: "goldenSection", name: "Golden Section",
       fields: [MARGIN],
       start: () => ({ margin: P(0) }),
       build(area, p) {
@@ -270,9 +270,9 @@
       },
     },
     {
-      id: "goldenSpiral", keys: "vertices", name: "Spirale aurea",
-      fields: [int("turns", "Quadrati", 2, 16), select("orientation", "Orientamento", [["auto", "Automatico"], ["landscape", "Orizzontale"], ["portrait", "Verticale"]]),
-        select("flip", "Rifletti", [["none", "No"], ["h", "Orizzontale"], ["v", "Verticale"], ["both", "Entrambi"]]), MARGIN],
+      id: "goldenSpiral", keys: "vertices", name: "Golden Spiral",
+      fields: [int("turns", "Squares", 2, 16), select("orientation", "Orientation", [["auto", "Auto"], ["landscape", "Landscape"], ["portrait", "Portrait"]]),
+        select("flip", "Flip", [["none", "Off"], ["h", "Horizontal"], ["v", "Vertical"], ["both", "Both ways"]]), MARGIN],
       start: () => ({ turns: 8, orientation: "auto", flip: "none", margin: P(0) }),
       build(area, p) {
         const r = inside(area, p.margin);
@@ -283,8 +283,8 @@
     },
     {
       id: "fibonacci", name: "Fibonacci",
-      fields: [int("divisions", "Divisioni", 2, 16), select("direction", "Direzione", [["v", "Colonne"], ["h", "Righe"], ["both", "Entrambe"]]),
-        select("from", "Inizio", [["start", "Sinistra / alto"], ["end", "Destra / basso"]]), MARGIN],
+      fields: [int("divisions", "Divisions", 2, 16), select("direction", "Direction", [["v", "Columns"], ["h", "Rows"], ["both", "Both"]]),
+        select("from", "Start", [["start", "Left / top"], ["end", "Right / bottom"]]), MARGIN],
       start: () => ({ divisions: 6, direction: "v", from: "start", margin: P(0) }),
       build(area, p) {
         const f = [1, 1];
@@ -293,15 +293,15 @@
       },
     },
     {
-      id: "fifths", name: "Regola dei quinti",
+      id: "fifths", name: "Rule of Fifths",
       fields: [MARGIN],
       start: () => ({ margin: P(0) }),
       build: (area, p) => evenSplit(inside(area, p.margin), 5),
     },
     {
-      id: "ratioFrame", keys: "both", name: "Cornice in proporzione",
-      fields: [select("ratio", "Proporzione", Object.keys(RATIOS).map((k) => [k, RATIOS[k][0]])),
-        select("orientation", "Orientamento", [["landscape", "Orizzontale"], ["portrait", "Verticale"]]), MARGIN],
+      id: "ratioFrame", keys: "both", name: "Ratio Frame",
+      fields: [select("ratio", "Proportion", Object.keys(RATIOS).map((k) => [k, RATIOS[k][0]])),
+        select("orientation", "Orientation", [["landscape", "Landscape"], ["portrait", "Portrait"]]), MARGIN],
       start: () => ({ ratio: "root2", orientation: "landscape", margin: P(0) }),
       build(area, p) {
         const k = RATIOS[p.ratio][1], box = ratioRect(inside(area, p.margin), p.orientation === "portrait" ? 1 / k : k);
@@ -309,8 +309,8 @@
       },
     },
     {
-      id: "villard", keys: "both", name: "Diagramma di Villard",
-      fields: [int("divisions", "Divisioni", 2, 40), MARGIN],
+      id: "villard", keys: "both", name: "Villard’s Diagram",
+      fields: [int("divisions", "Divisions", 2, 40), MARGIN],
       start: () => ({ divisions: 4, margin: P(0) }),
       build(area, p) {
         const r = inside(area, p.margin), w = equal(p.divisions);
@@ -318,18 +318,18 @@
       },
     },
     {
-      id: "dots", name: "Griglia di punti", dots: true, keys: "centers",
-      fields: [int("columns", "Colonne", 1, 200), int("rows", "Righe", 1, 200), len("size", "Punto", 0.1), MARGIN],
+      id: "dots", name: "Dot Grid", dots: true, keys: "centers",
+      fields: [int("columns", "Columns", 1, 200), int("rows", "Rows", 1, 200), len("size", "Dot size", 0.1), MARGIN],
       start(area) {
         /* About 400 dots, spaced as evenly as whole rows and columns allow. */
         const columns = Math.min(40, Math.max(4, Math.round(Math.sqrt((400 * area.w) / area.h))));
         return { columns, rows: Math.min(100, Math.max(4, Math.round(400 / columns))), size: L(10), margin: P(0) };
       },
-      note: (p) => `${p.columns * p.rows} punti · Massimo ${MAX_DOTS}.`,
+      note: (p) => t("{n} dots · Maximum {max}.", { n: p.columns * p.rows, max: MAX_DOTS }),
       build(area, p) {
-        if (p.columns * p.rows > MAX_DOTS) throw new Error(`Troppi punti: ${p.columns * p.rows}, il massimo è ${MAX_DOTS}.`);
+        if (p.columns * p.rows > MAX_DOTS) throw new Error(t("Too many dots: {n}, the maximum is {max}.", { n: p.columns * p.rows, max: MAX_DOTS }));
         const r = inside(area, p.margin), dx = r.w / p.columns, dy = r.h / p.rows;
-        if (p.size >= Math.min(dx, dy)) throw new Error("I punti sono più grandi della distanza tra loro.");
+        if (p.size >= Math.min(dx, dy)) throw new Error(t("The dots are larger than the space between them."));
         const out = [];
         for (let j = 0; j < p.rows; j++) {
           for (let i = 0; i < p.columns; i++) out.push(G.circle(r.x + (i + 0.5) * dx, r.y + (j + 0.5) * dy, p.size / 2));
@@ -338,44 +338,44 @@
       },
     },
     {
-      id: "isometric", keys: "crossings", name: "Isometrica",
-      fields: [len("spacing", "Distanza", 0.1), MARGIN],
+      id: "isometric", keys: "crossings", name: "Isometric",
+      fields: [len("spacing", "Spacing", 0.1), MARGIN],
       start: () => ({ spacing: L(74), margin: P(0) }),
       build: (area, p) => families(inside(area, p.margin), [90, 30, -30], p.spacing),
     },
     {
-      id: "triangular", keys: "crossings", name: "Triangolare",
-      fields: [len("spacing", "Distanza", 0.1), MARGIN],
+      id: "triangular", keys: "crossings", name: "Triangular",
+      fields: [len("spacing", "Spacing", 0.1), MARGIN],
       start: () => ({ spacing: L(74), margin: P(0) }),
       build: (area, p) => families(inside(area, p.margin), [0, 60, -60], p.spacing),
     },
     {
-      id: "hexagonal", keys: "vertices", name: "Esagonale",
-      fields: [len("size", "Misura", 0.1), select("direction", "Direzione", [["flat", "Lato in alto"], ["pointy", "Punta in alto"]]), MARGIN],
+      id: "hexagonal", keys: "vertices", name: "Hexagonal",
+      fields: [len("size", "Size", 0.1), select("direction", "Direction", [["flat", "Flat top"], ["pointy", "Pointy top"]]), MARGIN],
       start: () => ({ size: L(120), direction: "flat", margin: P(0) }),
       build: (area, p) => hexagons(inside(area, p.margin), p.size / 2, p.direction === "pointy"),
     },
     {
-      id: "diagonal", keys: "crossings", keyParams: (p) => (p.direction === "both" ? { gutter: 0 } : null), name: "Diagonale",
-      fields: [num("angle", "Angolo (°)", 1, 89, 1), len("spacing", "Distanza", 0.1), len("gutter", "Spazio"),
-        select("direction", "Direzione", [["both", "Entrambe"], ["right", "Salente /"], ["left", "Discendente \\"]]), MARGIN],
+      id: "diagonal", keys: "crossings", keyParams: (p) => (p.direction === "both" ? { gutter: 0 } : null), name: "Diagonal",
+      fields: [num("angle", "Angle (°)", 1, 89, 1), len("spacing", "Spacing", 0.1), len("gutter", "Gutter"),
+        select("direction", "Direction", [["both", "Both"], ["right", "Rising /"], ["left", "Falling \\"]]), MARGIN],
       start: () => ({ angle: 45, spacing: L(240), gutter: L(24), direction: "both", margin: P(0) }),
       build(area, p) {
         const r = inside(area, p.margin);
-        if (p.gutter >= p.spacing) throw new Error("Lo spazio deve essere minore della distanza.");
+        if (p.gutter >= p.spacing) throw new Error(t("The gutter must be smaller than the spacing."));
         const angles = { both: [-p.angle, p.angle], right: [-p.angle], left: [p.angle] }[p.direction];
         return families(r, angles, p.spacing, p.gutter);
       },
     },
     {
-      id: "progressive", name: "Progressiva",
-      fields: [int("divisions", "Divisioni", 2, 40), num("growth", "Crescita", 1, 3, 0.05), select("direction", "Direzione", [["both", "Entrambe"], ["v", "Colonne"], ["h", "Righe"]]), MARGIN],
+      id: "progressive", name: "Progressive",
+      fields: [int("divisions", "Divisions", 2, 40), num("growth", "Growth", 1, 3, 0.05), select("direction", "Direction", [["both", "Both"], ["v", "Columns"], ["h", "Rows"]]), MARGIN],
       start: () => ({ divisions: 8, growth: 1.3, direction: "both", margin: P(0) }),
       build: (area, p) => weightedSplit(inside(area, p.margin), equal(p.divisions).map((_, i) => Math.pow(p.growth, i)), p.direction),
     },
     {
-      id: "dynamicSymmetry", keys: "both", name: "Simmetria dinamica",
-      fields: [select("diagonal", "Diagonale", [["left", "Sinistra"], ["right", "Destra"], ["both", "Entrambe"]]), MARGIN],
+      id: "dynamicSymmetry", keys: "both", name: "Dynamic Symmetry",
+      fields: [select("diagonal", "Diagonal", [["left", "Left"], ["right", "Right"], ["both", "Both"]]), MARGIN],
       start: () => ({ diagonal: "left", margin: P(0) }),
       build(area, p) {
         const r = inside(area, p.margin), a = Math.atan2(r.h, r.w), q = Math.PI / 2;
@@ -389,7 +389,7 @@
   ];
 
   function limit(count) {
-    if (count > MAX_PATHS) throw new Error(`Troppo fitta: ${Math.round(count)} tracciati, il massimo è ${MAX_PATHS}.`);
+    if (count > MAX_PATHS) throw new Error(t("Too dense: {n} lines, the maximum is {max}.", { n: Math.round(count), max: MAX_PATHS }));
   }
 
   function evenSplit(r, n) {
@@ -536,7 +536,7 @@
   function build(id, area, params, unit, ppi) {
     const paths = byId[id].build(area, mapLengths(id, params, (v) => U.toPx(v, unit, ppi))).filter(Boolean);
     limit(paths.length);
-    if (!paths.length) throw new Error("Con questi valori la griglia è vuota.");
+    if (!paths.length) throw new Error(t("These settings give an empty grid."));
     return paths;
   }
 
@@ -551,7 +551,7 @@
     const grid = byId[id], paths = build(id, area, params, unit, ppi), { v, h, drawn } = G.toGuides(paths, area);
     const tooMany = (g) => g.v.length + g.h.length > MAX_GUIDES;
     if (!drawn.length) {
-      if (tooMany({ v, h })) throw new Error(`Troppo fitta: ${v.length + h.length} guide, il massimo è ${MAX_GUIDES}.`);
+      if (tooMany({ v, h })) throw new Error(t("Too dense: {n} guides, the maximum is {max}.", { n: v.length + h.length, max: MAX_GUIDES }));
       return { guides: { v, h }, paths, drawn, mixed: false, reduced: false };
     }
     const choice = Object.assign({ guides: "all", draw: !grid.dots }, opts), out = { guides: null, paths, drawn: choice.draw ? drawn : [], mixed: true, reduced: false };

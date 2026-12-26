@@ -1,6 +1,6 @@
 const test = require("node:test"), assert = require("node:assert");
 const createMock = require("./mock-photoshop.js");
-const LG = require("./load.js").load("trace", "units", "geometry", "bento", "grids", "formats", "store", "host", "selftest");
+const LG = require("./load.js").load("trace", "i18n", "units", "geometry", "bento", "grids", "formats", "store", "host", "selftest");
 const { grids: Grids } = LG;
 
 function setup(options, artboard) {
@@ -42,7 +42,7 @@ test("curves and slanted lines go on a locked layer, with guides for the straigh
   const target = await host.getTarget();
   await host.drawGrid(target, job(target, "goldenSpiral"));
   const [layer] = doc.artboards[0].layers;
-  assert.equal(layer.name, "LaserGrid 1 · Spirale aurea");
+  assert.equal(layer.name, "Keyline 1 · Golden Spiral");
   assert.ok(layer.allLocked);
   assert.deepEqual(layer._.stroke, { on: true, fill: false, width: 1, color: "#00e5ff" });
   assert.equal(doc._guides.length, 12);
@@ -190,19 +190,32 @@ test("settings are kept in the file, next to the metadata already there", async 
   const again = LG.host.createHost(mock.photoshop), g = await again.readGrids(await again.getTarget());
   assert.deepEqual(g[1].data.settings, j.settings);
   await again.drawGrid(target, job(target, "modular"));
-  assert.equal(doc._xmp.match(/<lasergrid:grids>/g).length, 1, "written once, not piled up");
+  assert.equal(doc._xmp.match(/<keyline:grids>/g).length, 1, "written once, not piled up");
 });
 
 test("metadata survives being rewritten by Photoshop as an attribute", () => {
   const { intoXmp, fromXmp } = LG.host, data = { canvas: { 1: { a: `x & "y" <z>`, n: [1, 2] } } };
   assert.deepEqual(fromXmp(intoXmp("", data)), data);
   const json = JSON.stringify(data).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
-  const attribute = `<rdf:RDF><rdf:Description xmp:Rating="4" lasergrid:grids="${json}"/></rdf:RDF>`;
+  const attribute = `<rdf:RDF><rdf:Description xmp:Rating="4" keyline:grids="${json}"/></rdf:RDF>`;
   assert.deepEqual(fromXmp(attribute), data);
   const next = intoXmp(attribute, { b: 1 });
   assert.deepEqual(fromXmp(next), { b: 1 });
   assert.match(next, /xmp:Rating="4"/);
   assert.equal(fromXmp("<x/>"), null);
+});
+
+test("documents made when the plugin was called LaserGrid still work", async () => {
+  const { mock, host, doc } = setup();
+  const target = await host.getTarget(), j = job(target, "columns");
+  await host.drawGrid(target, j);
+  doc._xmp = doc._xmp.replace(/keyline/g, "lasergrid");
+  const again = LG.host.createHost(mock.photoshop);
+  assert.deepEqual((await again.readGrids(target))[1].data.settings, j.settings);
+  await again.drawGrid(target, job(target, "modular"));
+  assert.equal(doc._guides.length, 20, "the old guides are replaced");
+  assert.doesNotMatch(doc._xmp, /lasergrid:grids/);
+  assert.match(doc._xmp, /keyline:grids/);
 });
 
 test("the user's work path and layer selection survive", async () => {
@@ -243,7 +256,7 @@ test("a busy Photoshop gives a clear message", async () => {
   const { mock, host } = setup();
   const target = await host.getTarget();
   mock.opt.busy = true;
-  await assert.rejects(host.drawGrid(target, job(target, "columns")), /Photoshop è occupato/);
+  await assert.rejects(host.drawGrid(target, job(target, "columns")), /Photoshop is busy/);
 });
 
 test("works on a plain canvas", async () => {
@@ -251,9 +264,9 @@ test("works on a plain canvas", async () => {
   const target = await host.getTarget();
   assert.equal(target.kind, "canvas");
   await host.drawGrid(target, job(target, "radial"));
-  assert.deepEqual(doc.layers.map((l) => l.name), ["LaserGrid 1 · Radiale", "Background"]);
+  assert.deepEqual(doc.layers.map((l) => l.name), ["Keyline 1 · Radial", "Background"]);
   assert.equal(await host.fitBackground(target), "created");
-  assert.deepEqual(doc.layers.map((l) => l.name), ["LaserGrid 1 · Radiale", "Sfondo griglia", "Background"]);
+  assert.deepEqual(doc.layers.map((l) => l.name), ["Keyline 1 · Radial", "Grid background", "Background"]);
   await host.createArtboard({ name: "A4", w: 595, h: 842, ppi: 72 });
   assert.equal((await host.getTarget()).name, "01 - A4");
 });
@@ -320,9 +333,9 @@ test("detached grids are left alone afterwards", async () => {
   const { host, doc } = setup();
   const target = await host.getTarget();
   await host.drawGrid(target, job(target, "columns", { strokes: true }));
-  await host.releaseGrid(target, 1, "Colonne");
+  await host.releaseGrid(target, 1, "Columns");
   await host.drawGrid(target, job(target, "radial"));
-  assert.deepEqual(doc.artboards[0].layers.map((l) => l.name), ["LaserGrid 1 · Radiale", "Griglia Colonne"]);
+  assert.deepEqual(doc.artboards[0].layers.map((l) => l.name), ["Keyline 1 · Radial", "Columns grid"]);
 });
 
 test("new documents hold an artboard, or a canvas when Photoshop makes none", async () => {
@@ -364,16 +377,47 @@ test("the self-test passes on a working Photoshop and reports a broken one", asy
   mock.opt.fail = (c) => c._obj === "make" && c._target && c._target[0]._ref === "contentLayer";
   assert.ok((await LG.selfTest(host, () => {})).failed >= 11);
   const other = setup({ noMetadata: true });
-  assert.match((await LG.selfTest(other.host, () => {})).text, /ERRORE +Impostazioni nel documento/);
+  assert.match((await LG.selfTest(other.host, () => {})).text, /FAIL +Settings in the document/);
 });
 
 test("there are 55 formats with unique names, and search finds them", () => {
   const { FORMATS, find } = LG.formats;
   assert.equal(FORMATS.length, 55);
   assert.equal(new Set(FORMATS.map((f) => f.id)).size, 55);
-  assert.deepEqual(find(FORMATS, "insta vert", "all").map((f) => f.name), ["Instagram verticale"]);
+  assert.deepEqual(find(FORMATS, "insta port", "all").map((f) => f.name), ["Instagram Portrait Post"]);
   assert.deepEqual(find(FORMATS, "210x297", "all").map((f) => f.name), ["A4"]);
   assert.equal(find(FORMATS, "", "ads").length, 6);
+});
+
+test("search finds formats by their name in either language", () => {
+  const { FORMATS, find } = LG.formats;
+  LG.i18n.use("it");
+  assert.deepEqual(find(FORMATS, "insta vert", "all").map((f) => f.name), ["Instagram Portrait Post"]);
+  assert.deepEqual(find(FORMATS, "insta port", "all").map((f) => f.name), ["Instagram Portrait Post"]);
+  LG.i18n.use("en");
+});
+
+test("messages from Photoshop's side follow the language", async () => {
+  const { mock, host, doc } = setup();
+  const target = await host.getTarget();
+  mock.opt.busy = true;
+  LG.i18n.use("it");
+  await assert.rejects(host.drawGrid(target, job(target, "columns")), /Photoshop è occupato/);
+  mock.opt.busy = false;
+  await host.removeGrid(target, 1);
+  assert.equal(mock.histories.pop().name, "Keyline: Rimuovi griglia");
+  LG.i18n.use("en");
+  assert.throws(() => Grids.plan("columns", target.rect, Object.assign(Grids.defaults("columns", target.rect, "px", 72), { gutter: 900 }), "px", 72), /gutters leave no room/);
+  assert.equal(doc._guides.length, 0);
+});
+
+test("presets saved while the plugin was called LaserGrid are kept", () => {
+  const data = { "lasergrid.v1": JSON.stringify({ grids: [{ id: "a", name: "Mine" }], unit: "cm" }) };
+  const storage = { getItem: (k) => (k in data ? data[k] : null), setItem: (k, v) => { data[k] = v; } };
+  const store = LG.createStore(storage);
+  assert.deepEqual([store.get("grids")[0].name, store.get("unit"), store.get("language")], ["Mine", "cm", "en"]);
+  store.set("unit", "mm");
+  assert.equal(LG.createStore(storage).get("grids").length, 1);
 });
 
 test("saved presets survive a restart and broken storage", () => {

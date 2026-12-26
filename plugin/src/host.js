@@ -8,8 +8,11 @@
 (function (root) {
   const LG = (root.LG = root.LG || {});
 
-  const PREFIX = "LaserGrid";
-  const XMP_NS = "http://ns.lasergrid.app/1.0/";
+  const { t } = LG.i18n;
+  const PREFIX = "Keyline";
+  /* The plugin was called LaserGrid up to 1.2; documents made with it are still understood. */
+  const OLD_PREFIX = "LaserGrid";
+  const XMP_NS = "http://ns.keyline.plugin/1.0/";
   const VECTOR_MASK = { _ref: "path", _enum: "path", _value: "vectorMask" };
   const WORK_PATH = { _ref: "path", _property: "workPath" };
   const ACTIVE_LAYER = { _ref: "layer", _enum: "ordinal", _value: "targetEnum" };
@@ -111,22 +114,25 @@
 
   /* ---------- records in the document's XMP ---------- */
 
-  const PROPERTY = "lasergrid:grids";
-  const escapeXml = (t) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
-  const unescapeXml = (t) => t.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;|&#39;/g, "'").replace(/&amp;/g, "&");
+  const PROPERTY = "keyline:grids", OLD_PROPERTY = "lasergrid:grids";
+  const escapeXml = (x) => x.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  const unescapeXml = (x) => x.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;|&#39;/g, "'").replace(/&amp;/g, "&");
   /* Photoshop may write a simple property back as an attribute instead of an element. */
-  const ELEMENT = new RegExp(`<${PROPERTY}>([\\s\\S]*?)</${PROPERTY}>`), ATTRIBUTE = new RegExp(`\\s${PROPERTY}="([^"]*)"`);
+  const element = (name) => new RegExp(`<${name}>([\\s\\S]*?)</${name}>`), attribute = (name) => new RegExp(`\\s${name}="([^"]*)"`);
 
   function fromXmp(xmp) {
-    const m = ELEMENT.exec(xmp || "") || ATTRIBUTE.exec(xmp || "");
-    if (!m) return null;
-    try { return JSON.parse(unescapeXml(m[1])); } catch (e) { return null; }
+    for (const name of [PROPERTY, OLD_PROPERTY]) {
+      const m = element(name).exec(xmp || "") || attribute(name).exec(xmp || "");
+      if (!m) continue;
+      try { return JSON.parse(unescapeXml(m[1])); } catch (e) { /* damaged */ }
+    }
+    return null;
   }
 
   /* Puts data into the document's metadata and leaves everything else in there as it is. */
   function intoXmp(xmp, data) {
-    const clean = String(xmp || "").replace(ELEMENT, "").replace(ATTRIBUTE, "");
-    const block = `<rdf:Description rdf:about="" xmlns:lasergrid="${XMP_NS}"><${PROPERTY}>${escapeXml(JSON.stringify(data))}</${PROPERTY}></rdf:Description>`;
+    const clean = [PROPERTY, OLD_PROPERTY].reduce((text, name) => text.replace(element(name), "").replace(attribute(name), ""), String(xmp || ""));
+    const block = `<rdf:Description rdf:about="" xmlns:keyline="${XMP_NS}"><${PROPERTY}>${escapeXml(JSON.stringify(data))}</${PROPERTY}></rdf:Description>`;
     const end = clean.lastIndexOf("</rdf:RDF>");
     if (end >= 0) return clean.slice(0, end) + block + clean.slice(end);
     return `<x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">${block}</rdf:RDF></x:xmpmeta>`;
@@ -155,7 +161,7 @@
       for (const c of commands) {
         if (working) LG.trace.step(label(c));
         const [r] = await action.batchPlay([Object.assign({}, c, { _options: { dialogOptions: "dontDisplay" } })], {});
-        if (r && r._obj === "error") throw new Error(r.message || "Photoshop ha rifiutato il comando.");
+        if (r && r._obj === "error") throw new Error(r.message || t("Photoshop refused the command."));
         results.push(r || {});
       }
       return results;
@@ -183,7 +189,7 @@
           if (history) await context.hostControl.resumeHistory(history, true);
         }, { commandName: name });
       } catch (e) {
-        if (e && e.number === 9) throw new Error("Photoshop è occupato. Termina il comando in corso e riprova.");
+        if (e && e.number === 9) throw new Error(t("Photoshop is busy. Finish the current command and try again."));
         throw e instanceof Error ? e : new Error((e && e.message) || String(e));
       } finally {
         working = false;
@@ -196,7 +202,7 @@
 
     function targetDocument(target) {
       const doc = activeDocument();
-      if (!doc || doc.id !== target.docId) throw new Error("Il documento attivo è cambiato. Riprova.");
+      if (!doc || doc.id !== target.docId) throw new Error(t("The active document changed. Try again."));
       return doc;
     }
 
@@ -237,7 +243,7 @@
     function container(doc, target) {
       if (target.kind === "canvas") return doc;
       const board = list(doc.artboards).find((b) => b.id === target.layerId);
-      if (!board) throw new Error("La tavola da disegno non esiste più.");
+      if (!board) throw new Error(t("The artboard no longer exists."));
       return board;
     }
 
@@ -443,7 +449,7 @@
             },
           );
           const n = await maskPathCount();
-          if (n !== paths.length) throw new Error(`Photoshop ha tenuto ${n} tracciati su ${paths.length}.`);
+          if (n !== paths.length) throw new Error(t("Photoshop kept {n} of {max} paths.", { n, max: paths.length }));
         }
       } finally {
         await attempt({ _obj: "delete", _target: [WORK_PATH] });
@@ -511,7 +517,7 @@
         LG.trace.step(`add ${missing.length} missing guides`);
         missing.forEach((w) => doc.guides.add(direction(w), place(w)));
       });
-      if (!matching(await guidesOf(doc), positions).found.length) throw new Error("Photoshop non ha creato le guide.");
+      if (!matching(await guidesOf(doc), positions).found.length) throw new Error(t("Photoshop did not create the guides."));
     }
 
     /* ---------- grids ---------- */
@@ -545,7 +551,7 @@
         }
         /* Locked grid layers nobody keeps track of: made by an earlier version, or in a file that lost its metadata. */
         for (const l of list(container(doc, target).layers)) {
-          if (l !== layer && (!layer || l.id !== layer.id) && l.allLocked && l.name.indexOf(`${PREFIX} ${job.slot} · `) === 0) removeLayer(l);
+          if (l !== layer && (!layer || l.id !== layer.id) && l.allLocked && [PREFIX, OLD_PREFIX].some((p) => l.name.indexOf(`${p} ${job.slot} · `) === 0)) removeLayer(l);
         }
         const guides = job.guides && job.guides.v.length + job.guides.h.length ? { v: job.guides.v, h: job.guides.h } : null;
         const color = job.guideColor || job.style.color;
@@ -555,7 +561,7 @@
     }
 
     function removeGrid(target, slot) {
-      return modal(`${PREFIX}: Rimuovi griglia`, target.docId, async () => {
+      return modal(`${PREFIX}: ${t("Remove grid")}`, target.docId, async () => {
         const doc = targetDocument(target), old = (await readGrids(target))[slot];
         if (!old) return false;
         if (!old.data.hidden) await removeGuides(doc, old.key, old.slot, old.data.guides);
@@ -575,7 +581,7 @@
     }
 
     function setGridVisible(target, slot, visible) {
-      return modal(`${PREFIX}: ${visible ? "Mostra" : "Nascondi"} griglia`, target.docId, async () => {
+      return modal(`${PREFIX}: ${t(visible ? "Show grid" : "Hide grid")}`, target.docId, async () => {
         const doc = targetDocument(target), g = (await readGrids(target))[slot];
         if (g) await show(doc, g, visible);
       });
@@ -583,12 +589,12 @@
 
     /* Leaves a grid in the document as ordinary guides or artwork that the panel no longer touches. */
     function releaseGrid(target, slot, title) {
-      return modal(`${PREFIX}: Stacca griglia`, target.docId, async () => {
+      return modal(`${PREFIX}: ${t("Detach grid")}`, target.docId, async () => {
         const doc = targetDocument(target), g = (await readGrids(target))[slot];
-        if (!g) throw new Error("Non c'è nessuna griglia da staccare.");
+        if (!g) throw new Error(t("There is no grid to detach."));
         if (g.layer) {
           g.layer.allLocked = false;
-          g.layer.name = `Griglia ${title}`;
+          g.layer.name = t("{name} grid", { name: title });
         }
         await record(doc, targetKey(target), slot, null);
       });
@@ -597,10 +603,10 @@
     /* Hides every grid in the document, or shows them again when all are hidden. */
     async function toggleAll() {
       const doc = activeDocument();
-      if (!doc) throw new Error("Apri prima un documento.");
+      if (!doc) throw new Error(t("Open a document first."));
       const grids = await currentGrids(doc), visible = grids.every((g) => !g.visible);
       if (grids.length) {
-        await modal(`${PREFIX}: ${visible ? "Mostra" : "Nascondi"} griglie`, doc.id, async () => { for (const g of grids) await show(doc, g, visible); });
+        await modal(`${PREFIX}: ${t(visible ? "Show grids" : "Hide grids")}`, doc.id, async () => { for (const g of grids) await show(doc, g, visible); });
       }
       return { count: grids.length, visible };
     }
@@ -611,7 +617,7 @@
 
     /* A new document holding one artboard, or a plain canvas if Photoshop will not make the artboard. */
     async function createDocument(size) {
-      await modal(`${PREFIX}: Nuovo documento`, null, async () => {
+      await modal(`${PREFIX}: ${t("New document")}`, null, async () => {
         const count = app.documents.length, points = (v) => ({ _unit: "distanceUnit", _value: (v / size.ppi) * 72 });
         await attempt({
           _obj: "make",
@@ -636,7 +642,7 @@
     async function createArtboard(size) {
       const doc = activeDocument();
       const target = await getTarget();
-      await modal(`${PREFIX}: Nuova tavola da disegno`, doc.id, async () => {
+      await modal(`${PREFIX}: ${t("New artboard")}`, doc.id, async () => {
         const boards = list(doc.artboards);
         let right = target.kind === "canvas" ? target.rect.w : -Infinity;
         for (const b of boards) {
@@ -651,7 +657,7 @@
         }));
         const known = boards.map((b) => b.id);
         const board = list(doc.artboards).find((b) => known.indexOf(b.id) < 0);
-        if (!board) throw new Error("Photoshop non ha creato la tavola da disegno.");
+        if (!board) throw new Error(t("Photoshop did not create the artboard."));
         board.name = boardName(boards.length + 1, size.name);
         await selectLayers([board.id]);
         lastBoard = { [doc.id]: board.id };
@@ -661,12 +667,12 @@
     function canFit(layer) {
       const kind = constants.LayerKind;
       return layer && !layer.isBackgroundLayer && !layer.allLocked && !layer.positionLocked && layer.kind !== kind.GROUP && layer.kind !== kind.ARTBOARD &&
-        layer.kind !== kind.TEXT && layer.name.indexOf(PREFIX) !== 0;
+        layer.kind !== kind.TEXT && ![PREFIX, OLD_PREFIX].some((p) => layer.name.indexOf(p) === 0);
     }
 
     /* Stretches the selected layer over the target, or adds a filled rectangle when nothing suitable is selected. */
     function fitBackground(target) {
-      return modal(`${PREFIX}: Adatta sfondo`, target.docId, async () => {
+      return modal(`${PREFIX}: ${t("Fit background")}`, target.docId, async () => {
         const doc = targetDocument(target), r = target.rect, active = list(doc.activeLayers);
         const layer = active.length === 1 ? active[0] : null;
         const size = (b) => ({ x: b.left, y: b.top, w: b.right - b.left, h: b.bottom - b.top });
@@ -690,7 +696,7 @@
           },
         }));
         const made = list(doc.activeLayers)[0], home = container(doc, target), place = constants.ElementPlacement;
-        made.name = "Sfondo griglia";
+        made.name = t("Grid background");
         if (target.kind === "artboard" && !list(home.layers).some((l) => l.id === made.id)) made.move(home, place.PLACEINSIDE);
         const all = list(home.layers).filter((l) => l.id !== made.id && !(target.kind === "canvas" && l.isBackgroundLayer));
         if (all.length) made.move(all[all.length - 1], place.PLACEAFTER);
@@ -703,7 +709,7 @@
 
     /* The panel also refreshes when the pointer enters it, so it works without the listener too. */
     async function onChange(fn) {
-      try { await action.addNotificationListener(EVENTS, fn); } catch (e) { console.warn("LaserGrid: no notifications", e); }
+      try { await action.addNotificationListener(EVENTS, fn); } catch (e) { console.warn("Keyline: no notifications", e); }
     }
 
     return {

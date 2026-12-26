@@ -1,4 +1,4 @@
-/* Packs plugin/ into dist/LaserGrid.ccx, which is a zip with manifest.json at its root. */
+/* Packs plugin/ into dist/Keyline.ccx, which is a zip with manifest.json at its root. */
 const fs = require("fs"), path = require("path"), zlib = require("zlib");
 const plugin = path.join(__dirname, "..", "plugin"), dist = path.join(__dirname, "..", "dist");
 
@@ -28,6 +28,6 @@ const directory = Buffer.concat(index), end = Buffer.alloc(22);
 end.write("PK\x05\x06", 0, "latin1");
 end.writeUInt16LE(index.length, 8); end.writeUInt16LE(index.length, 10); end.writeUInt32LE(directory.length, 12); end.writeUInt32LE(offset, 16);
 fs.mkdirSync(dist, { recursive: true });
-const out = path.join(dist, "LaserGrid.ccx");
+const out = path.join(dist, "Keyline.ccx");
 fs.writeFileSync(out, Buffer.concat([...parts, directory, end]));
 console.log(`${path.relative(process.cwd(), out)}: ${index.length} files, ${Math.round(fs.statSync(out).size / 1024)} KB`);

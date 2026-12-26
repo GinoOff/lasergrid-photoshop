@@ -2,7 +2,10 @@
 (function () {
   const mock = window.createMockPhotoshop({ artboardOrigin: true, emptyMask: /emptyMask/.test(location.search) });
   const preview = (window.preview = { mock, entry: null });
-  preview.modules = { photoshop: mock.photoshop, uxp: { entrypoints: { setup: (e) => { preview.entry = e; } }, host: { version: "simulated" } }, os: { platform: () => "preview" } };
+  preview.modules = { photoshop: mock.photoshop, uxp: { entrypoints: {
+      setup: (e) => { preview.entry = e; },
+      getPanel: (id) => ({ menuItems: { getItem: (item) => preview.entry.panels[id].menuItems.find((m) => m.id === item) } }),
+    }, host: { version: "simulated" } }, os: { platform: () => "preview" } };
   /* Files live in local storage, so they survive a reload like the real plugin folder. */
   preview.modules.fs = {
     readFileSync(name) { const t = localStorage.getItem("file:" + name); if (t === null) throw new Error("No such file"); return t; },

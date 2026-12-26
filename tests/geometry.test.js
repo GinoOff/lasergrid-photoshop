@@ -216,13 +216,13 @@ test("straight, upright grids become guides alone; the rest are drawn whole", ()
 });
 
 test("impossible settings give a readable message", () => {
-  assert.throws(() => make("columns", { margin: both(600) }), /margini non lasciano spazio/);
-  assert.throws(() => make("columns", { columns: 100, gutter: 50 }), /spazi non lasciano posto/);
-  assert.throws(() => make("dots", { columns: 40, rows: 40 }), /il massimo è 1000/);
-  assert.throws(() => make("triangular", { spacing: 0.1 }), /Troppo fitta/);
-  assert.throws(() => make("hexagonal", { size: 0.5 }), /Troppo fitta/);
-  assert.throws(() => make("baseline", { leading: 0.01 }), /Troppo fitta/);
-  assert.throws(() => grids.plan("baseline", AREA, { leading: 2, margin: both(0) }, "px", 72), /guide, il massimo/);
+  assert.throws(() => make("columns", { margin: both(600) }), /margins leave no room/);
+  assert.throws(() => make("columns", { columns: 100, gutter: 50 }), /gutters leave no room/);
+  assert.throws(() => make("dots", { columns: 40, rows: 40 }), /maximum is 1000/);
+  assert.throws(() => make("triangular", { spacing: 0.1 }), /Too dense/);
+  assert.throws(() => make("hexagonal", { size: 0.5 }), /Too dense/);
+  assert.throws(() => make("baseline", { leading: 0.01 }), /Too dense/);
+  assert.throws(() => grids.plan("baseline", AREA, { leading: 2, margin: both(0) }, "px", 72), /guides, the maximum/);
 });
 
 test("damaged settings fall back to safe values", () => {

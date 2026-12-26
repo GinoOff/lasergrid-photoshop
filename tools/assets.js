@@ -32,8 +32,8 @@ function thumbnail(id) {
 }
 
 const S = (d, extra) => `<g fill="none" stroke="#ececee" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" ${extra || ""}>${d}</g>`;
-/* The monogram: an L and an S drawn with square strokes, on a 23 × 23 field. */
-const MARK = (l, s) => `<g fill="none" stroke-width="3" stroke-linecap="butt" stroke-linejoin="miter"><path d="M3.5 3V18H10" stroke="${l}"/><path d="M20.5 4.5H13.500V11H19V18H11.500" stroke="${s}"/></g>`;
+/* The monogram: a K and an L drawn with straight strokes, on a 23 × 23 field. */
+const MARK = (k, l) => `<g fill="none" stroke-linecap="butt" stroke-linejoin="miter"><path d="M4 3V20" stroke="${k}" stroke-width="3"/><path d="M11.2 3L5.4 11.500L11.200 20" stroke="${k}" stroke-width="2.800"/><path d="M15.500 3V18.500H21.500" stroke="${l}" stroke-width="3"/></g>`;
 const ICONS = {
   up: [14, S('<path d="M4 8.5L7 5.5L10 8.5"/>')], down: [14, S('<path d="M4 5.5L7 8.5L10 5.5"/>')],
   open: [14, S('<path d="M3 5L7 9.5L11 5"/>')], closed: [14, S('<path d="M5 3L9.5 7L5 11"/>')],

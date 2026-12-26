@@ -9,12 +9,14 @@ const skip = chromium ? false : "Playwright is not installed";
 before(async () => { if (chromium) { server = await serve(0); browser = await chromium.launch(); } });
 after(async () => { if (chromium) { await browser.close(); server.close(); } });
 
-async function open(boards) {
+/* The panel starts in English; most tests here use the Italian one, which covers the dictionary as well. */
+async function open(boards, language) {
   const page = await (await browser.newContext({ viewport: { width: 1200, height: 900 } })).newPage(), errors = [];
   page.on("pageerror", (e) => errors.push(e.message));
   await page.goto(`http://127.0.0.1:${server.address().port}/`);
+  if (language !== "en") await page.frameLocator("#side").locator(".language", { hasText: "IT" }).click();
   const ui = page.frameLocator("#side");
-  await ui.locator(".tabs").waitFor();
+  await ui.locator(".tab", { hasText: language === "en" ? "GRIDS" : "GRIGLIE" }).waitFor();
   const t = {
     page, ui, errors,
     button: (name) => ui.locator(".tab, .segment, .btn, .fold-title", { hasText: new RegExp(`^${name}$`) }).first(),
@@ -79,7 +81,7 @@ for (const half of [0, 1]) {
       assert.match(await t.status(), /^Griglia aggiornata: (\d+ guid[ae])?( e )?(\d+ line[ae] su livello)?\.$/, names[i]);
       const d = await t.doc();
       assert.ok(d.layers.length <= 1 && d.v.length + d.h.length + d.layers.length > 0, names[i]);
-      d.layers.forEach((l) => assert.equal(l.name, `LaserGrid 1 · ${names[i]}`));
+      d.layers.forEach((l) => assert.equal(l.name, `Keyline 1 · ${names[i]}`));
     }
     assert.ok(await t.ui.locator(".thumb").evaluateAll((all) => all.every((n) => n.naturalWidth === 144)), "every thumbnail loads");
     assert.deepEqual(t.errors, []);
@@ -95,14 +97,50 @@ test("the cards form 14 separate rows that can be scrolled", async () => {
   assert.ok(await t.ui.locator(".list").evaluate((n) => n.scrollHeight > n.clientHeight + 500));
 });
 
-test("the interface is in Italian and has no native buttons or menus", async () => {
+test("the panel starts in English, and switching language changes everything but the grid", async () => {
+  const t = await open(0, "en"), panel = t.ui.locator(".panel"), menu = () => t.page.evaluate(() => window.preview.entry.panels.keyline.menuItems.map((m) => m.label));
+  const italian = /\b(griglia|griglie|tavola|margine|colonne|righe|spazio|copia|rimuovi|salva|crea|scegli|guide su|misure)\b/i;
+  assert.equal(await t.ui.locator(".language.on").textContent(), "EN");
+  assert.equal(await t.ui.locator(".list .card-name").first().textContent(), "Columns");
+  await t.button("ARTBOARDS").click();
+  await t.button("Create artboard").click();
+  assert.match(await t.status(), /Document created/);
+  assert.doesNotMatch(await panel.innerText(), italian);
+  await t.button("GRIDS").click();
+  await t.card("Columns").click();
+  assert.match(await t.status(), /^Grid updated: 14 guides\.$/);
+  await t.button("cm").click();
+  await t.settle();
+  assert.equal(await t.input("Margin").inputValue(), "0.706");
+  assert.doesNotMatch(await panel.innerText(), italian);
+  assert.deepEqual(await menu(), ["Show or hide all grids", "Run self-test", "Show log"]);
+  const before = await t.doc(), steps = () => t.page.evaluate(() => window.preview.mock.histories.length), count = await steps();
+  assert.deepEqual(before.boards, ["01 - Instagram Portrait Post"]);
+
+  await t.ui.locator(".language", { hasText: "IT" }).click();
+  await t.settle();
+  assert.equal(await t.ui.locator(".language.on").textContent(), "IT");
+  assert.equal(await t.ui.locator(".card.on .card-name").textContent(), "Colonne");
+  assert.equal(await t.input("Margine").inputValue(), "0,706");
+  assert.deepEqual(await menu(), ["Mostra o nascondi le griglie", "Esegui la verifica", "Mostra il registro"]);
+  assert.deepEqual([(await t.doc()).v, await steps()], [before.v, count], "the document is not touched");
+  await t.input("Colonne").fill("4");
+  assert.match(await t.status(), /Griglia aggiornata: 10 guide\./);
+
+  await t.page.reload();
+  await t.ui.locator(".tab", { hasText: "GRIGLIE" }).waitFor();
+  assert.equal(await t.ui.locator(".language.on").textContent(), "IT", "the choice is remembered");
+  assert.deepEqual(t.errors, []);
+});
+
+test("the Italian interface has no English left and no native buttons or menus", async () => {
   const t = await open(1), english = /\b(grid|save|copy|paste|reset|remove|margin|columns|rows|create|choose|line|the|artboard)\b/i;
   for (const name of ["Modulare", "Bento", "Griglia di punti"]) {
     await t.card(name).click();
     await t.settle();
     for (const fold of ["Colore e linee", "Salva griglia"]) if (await t.ui.locator(".fold-body").count() < 2) await t.button(fold).click();
     await t.settle();
-    assert.doesNotMatch((await t.ui.locator(".panel").innerText()).replace("LASERGRID", ""), english);
+    assert.doesNotMatch((await t.ui.locator(".panel").innerText()).replace("KEYLINE", ""), english);
   }
   await t.button("TAVOLE").click();
   await t.settle();
@@ -172,9 +210,9 @@ test("after a crash the panel says where it happened", async () => {
   const log = await t.page.evaluate(() => localStorage.getItem("file:plugin-data:/last-run.txt"));
   assert.match(log, /chose radial\n(.*\n)*make contentLayer\n(.*\n)*make 10 guides\n/);
   assert.match(log, /idle\n$/);
-  await t.page.evaluate(() => localStorage.setItem("file:plugin-data:/last-run.txt", "LaserGrid\nchose radial\nmake contentLayer\n"));
+  await t.page.evaluate(() => localStorage.setItem("file:plugin-data:/last-run.txt", "Keyline\nchose radial\nmake contentLayer\n"));
   await t.page.reload();
-  assert.equal(await t.ui.locator(".notice-step").textContent(), "LaserGrid → chose radial → make contentLayer");
+  assert.equal(await t.ui.locator(".notice-step").textContent(), "Keyline → chose radial → make contentLayer");
   await t.button("Dettagli").click();
   assert.match(await t.ui.locator(".report").inputValue(), /chose radial/);
   await t.button("Chiudi").click();
@@ -366,7 +404,7 @@ test("strokes are editable and can be detached", async () => {
   assert.deepEqual((await t.doc()).layers.map((l) => l.name), ["Griglia Colonne"]);
   await t.card("Radiale").click();
   await t.settle();
-  assert.deepEqual((await t.doc()).layers.map((l) => l.name), ["LaserGrid 1 · Radiale", "Griglia Colonne"]);
+  assert.deepEqual((await t.doc()).layers.map((l) => l.name), ["Keyline 1 · Radiale", "Griglia Colonne"]);
   assert.match(await t.ui.locator(".hint").first().textContent(), /punti chiave/);
   await t.card("Griglia di punti").click();
   await t.settle();
@@ -526,7 +564,7 @@ test("menu: hide all, self-test and log", async () => {
   const t = await open(1);
   await t.card("Colonne").click();
   await t.settle();
-  const menu = (id) => t.page.evaluate((x) => window.preview.entry.panels.lasergrid.invokeMenu(x), id);
+  const menu = (id) => t.page.evaluate((x) => window.preview.entry.panels.keyline.invokeMenu(x), id);
   await menu("toggleAll");
   await t.settle();
   assert.equal((await t.doc()).v.length, 0);
@@ -535,7 +573,7 @@ test("menu: hide all, self-test and log", async () => {
   assert.equal((await t.doc()).v.length, 12);
   await menu("selfTest");
   await t.ui.locator(".report").waitFor();
-  assert.match(await t.ui.locator(".report").inputValue(), /Tutti i controlli superati/);
+  assert.match(await t.ui.locator(".report").inputValue(), /All checks passed/);
   await t.button("Chiudi").click();
   await t.settle();
   assert.equal(await t.ui.locator(".title").textContent(), "Colonne");

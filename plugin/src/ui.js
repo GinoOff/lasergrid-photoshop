@@ -21,6 +21,7 @@
     return node;
   }
 
+  const { t } = LG.i18n;
   const icon = (name) => el("img", { class: "icon", src: `icons/${name}.png` });
 
   /*
@@ -110,22 +111,20 @@
     /* One value out of a few, changed with the arrows or by pressing the name. */
     function choice(options, value, set) {
       let at = Math.max(0, options.findIndex((o) => o[0] === value));
-      const name = el("div", { class: "choice-name" }, options[at][1]);
+      const name = el("div", { class: "choice-name" }, t(options[at][1]));
       const step = (by) => () => {
         at = (at + by + options.length) % options.length;
-        name.textContent = options[at][1];
+        name.textContent = t(options[at][1]);
         set(options[at][0]);
       };
       return el("div", { class: "choice" }, button("choice-arrow", step(-1), icon("back")), keep(name, step(1)), button("choice-arrow", step(1), icon("closed")));
     }
 
     function parseNumber(text) {
-      const t = String(text).trim().replace(",", ".");
-      return /^-?(\d+\.?\d*|\.\d+)$/.test(t) ? parseFloat(t) : NaN;
+      const digits = String(text).trim().replace(",", ".");
+      return /^-?(\d+\.?\d*|\.\d+)$/.test(digits) ? parseFloat(digits) : NaN;
     }
 
-    /* Italian decimals: 1,5 rather than 1.5. */
-    const show = (v) => String(v).replace(".", ",");
 
     function textField(value, opts) {
       const input = keep(el("input", { type: "text", class: opts.cls || "text", placeholder: opts.placeholder }), null);
@@ -154,12 +153,12 @@
       const nudge = (sign, e) => {
         const typed = parseNumber(input.value);
         put(fit((isNaN(typed) ? value : typed) + sign * step * (e && e.shiftKey ? 10 : 1)));
-        input.value = show(value);
+        input.value = LG.i18n.number(value);
       };
-      const input = textField(show(value), {
+      const input = textField(LG.i18n.number(value), {
         cls: "num", arrow: nudge,
-        typing: (t) => { const v = parseNumber(t); if (!isNaN(v) && fit(v) === v) put(v); },
-        done: () => { const v = parseNumber(input.value); if (!isNaN(v)) put(fit(v)); if (input.value !== show(value)) input.value = show(value); },
+        typing: (text) => { const v = parseNumber(text); if (!isNaN(v) && fit(v) === v) put(v); },
+        done: () => { const v = parseNumber(input.value); if (!isNaN(v)) put(fit(v)); if (input.value !== LG.i18n.number(value)) input.value = LG.i18n.number(value); },
       });
       return el("div", { class: "stepper" }, input, el("div", { class: "arrows" },
         button("arrow", (e) => nudge(1, e), icon("up")), button("arrow", (e) => nudge(-1, e), icon("down"))));

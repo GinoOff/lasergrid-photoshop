@@ -1,13 +1,15 @@
 /* Saved presets and panel settings, kept in the plugin's local storage. */
 (function (root) {
   const LG = (root.LG = root.LG || {});
-  const KEY = "lasergrid.v1";
-  const EMPTY = { grids: [], formats: [], unit: "px", ppi: null, tab: "grids" };
+  const KEY = "keyline.v1";
+  /* Presets saved while the plugin was called LaserGrid. */
+  const OLD_KEY = "lasergrid.v1";
+  const EMPTY = { grids: [], formats: [], unit: "px", language: "en", ppi: null, tab: "grids" };
 
   function createStore(storage) {
     let data = Object.assign({}, EMPTY);
     try {
-      const saved = JSON.parse(storage.getItem(KEY) || "{}");
+      const saved = JSON.parse(storage.getItem(KEY) || storage.getItem(OLD_KEY) || "{}");
       if (saved && typeof saved === "object") data = Object.assign(data, saved);
     } catch (e) { /* unreadable settings: start afresh */ }
     if (!Array.isArray(data.grids)) data.grids = [];

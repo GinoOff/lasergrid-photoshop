@@ -6,7 +6,7 @@ const http = require("http"), fs = require("fs"), path = require("path");
 const base = path.join(__dirname, "..");
 const TYPES = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".png": "image/png" };
 
-const page = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>LaserGrid preview</title><style>
+const page = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Keyline preview</title><style>
 html, body { margin: 0; height: 100%; } body { display: flex; background: #535353; font: 12px sans-serif; }
 #stage { flex: 1; min-width: 0; } #side { width: 300px; border: 0; height: 100%; }</style></head>
 <body><canvas id="stage"></canvas><iframe id="side" src="/panel"></iframe>
