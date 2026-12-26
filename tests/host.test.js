@@ -45,7 +45,7 @@ test("curves and slanted lines go on a locked layer, with guides for the straigh
   assert.equal(layer.name, "LaserGrid 1 · Spirale aurea");
   assert.ok(layer.allLocked);
   assert.deepEqual(layer._.stroke, { on: true, fill: false, width: 1, color: "#00e5ff" });
-  assert.equal(doc._guides.length, 5);
+  assert.equal(doc._guides.length, 12);
   assert.equal((await host.readGrids(target))[1].layer.id, layer.id);
 });
 
@@ -350,7 +350,7 @@ test("hide all, then show all", async () => {
   await host.toggleAll();
   assert.equal(doc._guides.length, n);
   assert.equal(doc.artboards[0].layers[0].visible, true);
-  assert.equal(doc._guides.filter((g) => g.color === "#ff8a1f").length, 2, "colours come back too");
+  assert.equal(doc._guides.filter((g) => g.color === "#ff8a1f").length, 10, "colours come back too");
 });
 
 test("the self-test passes on a working Photoshop and reports a broken one", async () => {
@@ -362,7 +362,7 @@ test("the self-test passes on a working Photoshop and reports a broken one", asy
   }
   const { host, mock } = setup();
   mock.opt.fail = (c) => c._obj === "make" && c._target && c._target[0]._ref === "contentLayer";
-  assert.ok((await LG.selfTest(host, () => {})).failed >= 12);
+  assert.ok((await LG.selfTest(host, () => {})).failed >= 11);
   const other = setup({ noMetadata: true });
   assert.match((await LG.selfTest(other.host, () => {})).text, /ERRORE +Impostazioni nel documento/);
 });

@@ -155,17 +155,64 @@ test("a honeycomb has sides of equal length", () => {
   sides.forEach(([a, b]) => near(Math.hypot(a.x - b.x, a.y - b.y), size / 2, 1e-3));
 });
 
+const planned = (id, opts, over) => grids.plan(id, AREA, Object.assign(grids.defaults(id, AREA, "px", 72), over), "px", 72, opts);
+const rounded = (list) => list.map((x) => Math.round(x * 1000) / 1000);
+
+test("guides pass through the key points of every grid that is not straight", () => {
+  const share = (id, over) => rounded(planned(id, {}, over).guides.v.map((x) => x / AREA.w));
+  assert.deepEqual(share("armature"), [0, 0.2, 0.25, 0.333, 0.4, 0.5, 0.6, 0.667, 0.75, 0.8, 1], "the known divisions of the armature");
+  assert.deepEqual(share("villard"), [0, 0.25, 0.5, 0.75, 1]);
+  assert.deepEqual(rounded(planned("concentric", {}, { circles: 2 }).guides.v), [0, 270, 540, 810, 1080], "both sides of each circle and the centre");
+  const spiral = planned("goldenSpiral"), points = spiral.paths.flatMap((p) => p.pts);
+  assert.ok(points.every((q) => spiral.guides.v.some((x) => Math.abs(x - q.x) < 0.1) && spiral.guides.h.some((y) => Math.abs(y - q.y) < 0.1)));
+});
+
+test("every vertex of a lattice lies where two guides cross", () => {
+  const on = (list, v) => list.some((x) => Math.abs(x - v) < 0.1);
+  const hex = planned("hexagonal");
+  assert.ok(hex.paths.every((p) => p.pts.every((q) => on(hex.guides.v, q.x) && on(hex.guides.h, q.y))));
+  /* Where a slanted line meets each upright one: verticals in the isometric grid, horizontals in the triangular. */
+  for (const [id, along, across] of [["isometric", "x", "y"], ["triangular", "y", "x"]]) {
+    const { guides, paths } = planned(id), list = { x: guides.v, y: guides.h };
+    const flat = (p) => Math.abs(p.pts[0][along] - p.pts[1][along]) < 1e-6, upright = paths.filter(flat);
+    let met = 0;
+    for (const { pts: [a, b] } of paths.filter((p) => !flat(p))) {
+      for (const { pts: [u] } of upright) {
+        const t = (u[along] - a[along]) / (b[along] - a[along]);
+        if (t < 0 || t > 1) continue;
+        met++;
+        assert.ok(on(list[along], u[along]) && on(list[across], a[across] + t * (b[across] - a[across])), id);
+      }
+    }
+    assert.ok(met > 100, id);
+  }
+});
+
+test("each dot is a crossing of two guides, so dots need no layer", () => {
+  const p = planned("dots", {}, { columns: 4, rows: 3 });
+  assert.deepEqual([p.guides.v, p.guides.h, p.drawn.length], [[135, 405, 675, 945], [225, 675, 1125], 0]);
+  assert.equal(planned("dots", { draw: true }, { columns: 4, rows: 3 }).drawn.length, 12);
+});
+
+test("guides and drawing can be chosen, and too many points fall back to the main ones", () => {
+  assert.deepEqual(planned("concentric", { guides: "main" }).guides, { v: [540], h: [675] });
+  assert.equal(planned("concentric", { guides: "none" }).guides, null);
+  assert.equal(planned("concentric", { draw: false }).drawn.length, 0);
+  const dense = planned("triangular", {}, { spacing: 8 });
+  assert.equal(dense.reduced, true);
+  assert.ok(dense.guides.v.length + dense.guides.h.length <= grids.MAX_GUIDES);
+  assert.equal(planned("columns", { guides: "none", draw: false }).guides.v.length, 12, "straight grids are always guides");
+});
+
 test("straight, upright grids become guides alone; the rest are drawn whole", () => {
   const plans = grids.GRIDS.map((g) => [g.id, grids.plan(g.id, AREA, grids.defaults(g.id, AREA, "px", 72), "px", 72)]);
   const upright = plans.filter(([, p]) => !p.drawn.length).map(([id]) => id);
   plans.forEach(([id, p]) => {
     if (p.drawn.length) assert.equal(p.drawn.length, p.paths.length, id);
-    else assert.ok(p.guides.v.length + p.guides.h.length > 0, id);
+    assert.ok(p.guides.v.length + p.guides.h.length > 0, id);
   });
-  const center = Object.fromEntries(plans).concentric.guides;
-  assert.deepEqual(center, { v: [540], h: [675] });
   assert.deepEqual(upright, ["columns", "modular", "goldenFrames", "bento", "hierarchical", "asymmetrical", "compound", "manuscript",
-    "headerFooter", "baseline", "spread", "thirds", "goldenSection", "fibonacci", "fifths", "progressive"]);
+    "headerFooter", "baseline", "spread", "thirds", "goldenSection", "fibonacci", "fifths", "dots", "progressive"]);
 });
 
 test("impossible settings give a readable message", () => {

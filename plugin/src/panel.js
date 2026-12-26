@@ -10,6 +10,9 @@
   const copy = (v) => JSON.parse(JSON.stringify(v));
   const autoWeight = (rect) => Math.max(1, Math.round(Math.max(rect.w, rect.h) / 1350));
   const number = (v) => String(v).replace(".", ",");
+  const GUIDES = [["all", "Tutti i punti"], ["main", "Essenziali"], ["none", "Nessuna"]];
+  /* A greyer version of a colour, for guides that lie over a drawing in that colour. */
+  const soften = (hex) => "#" + [1, 3, 5].map((i) => Math.round(parseInt(hex.slice(i, i + 2), 16) * 0.4 + 112 * 0.6).toString(16).padStart(2, "0")).join("");
   const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
   function createPanel(mount, host, store) {
@@ -87,14 +90,17 @@
       }
     }
 
+    const planOf = (c, target) => Grids.plan(c.grid, target.rect, c.params, c.unit, target.ppi, { guides: c.guides, draw: c.draw });
+
     async function drawNow(slot, target, c) {
       const now = await host.getTarget();
       if (keyOf(now) === keyOf(target)) target = now;
-      const grid = Grids.byId[c.grid], plan = Grids.plan(c.grid, target.rect, c.params, c.unit, target.ppi);
+      const grid = Grids.byId[c.grid], plan = planOf(c, target);
       const guides = c.strokes ? null : plan.guides, paths = c.strokes ? plan.paths : plan.drawn;
+      if (!guides && !paths.length) throw new Error("Scegli almeno le guide o il disegno.");
       say("Creo la griglia…");
       await host.drawGrid(target, {
-        slot, title: grid.name, paths, guides, settings: c, locked: !c.strokes,
+        slot, title: grid.name, paths, guides, settings: c, locked: !c.strokes, guideColor: paths.length ? soften(c.color) : c.color,
         style: { color: c.color, weight: c.weight || autoWeight(target.rect), filled: !!(grid.dots && c.strokes) },
       });
       if (keyOf(S.target) === keyOf(target)) {
@@ -104,7 +110,8 @@
         if (S.outdated && S.tab === "grids") renderSettings();
       }
       const n = guides ? guides.v.length + guides.h.length : 0;
-      say("Griglia aggiornata: " + [n && plural(n, "guida", "guide"), paths.length && plural(paths.length, "linea su livello", "linee su livello")].filter(Boolean).join(" e ") + ".");
+      say("Griglia aggiornata: " + [n && plural(n, "guida", "guide"), paths.length && plural(paths.length, "linea su livello", "linee su livello")].filter(Boolean).join(" e ") + "."
+        + (plan.reduced && !c.strokes ? " Troppi punti: ho messo solo le guide essenziali." : ""));
     }
 
     /* ---------- state changes ---------- */
@@ -125,12 +132,14 @@
       S.configs[slot] = {
         grid: given.grid, unit: S.unit, params: params || defaults(given.grid),
         strokes: pick("strokes", false), color: pick("color", SLOT_COLOR[slot]), weight: pick("weight", 0),
+        /* These belong to the grid: what suits circles does not suit dots. */
+        guides: GUIDES.some((g) => g[0] === given.guides) ? given.guides : "all", draw: given.draw === undefined ? !Grids.byId[given.grid].dots : given.draw,
       };
     }
 
     function changed() {
       const c = config();
-      memory[memoryKey(S.slot, c.grid)] = { params: copy(c.params), unit: c.unit };
+      memory[memoryKey(S.slot, c.grid)] = { params: copy(c.params), unit: c.unit, guides: c.guides, draw: c.draw };
       draw(S.slot);
     }
 
@@ -434,10 +443,12 @@
       if (grid.note) parts.push(note);
 
       let plan = null;
-      try { plan = Grids.plan(c.grid, S.target.rect, c.params, c.unit, S.target.ppi); } catch (e) { /* the message appears when drawing */ }
-      if (!c.strokes && plan && plan.drawn.length) {
-        const some = plan.guides.v.length + plan.guides.h.length;
-        parts.push(hint(`Photoshop ammette solo guide dritte. Le linee curve o oblique vanno su un livello bloccato, senza aggancio${some ? "; quelle dritte sono guide." : "."}`));
+      try { plan = planOf(c, S.target); } catch (e) { /* the message appears when drawing */ }
+      const redo = (key) => (value) => { c[key] = value; renderSettings(); changed(); };
+      if (!c.strokes && plan && plan.mixed) {
+        parts.push(...fieldRows([field("Guide", choice(GUIDES, c.guides, redo("guides")), true)]));
+        parts.push(checkbox(grid.dots ? "Disegna anche i punti" : "Disegna anche le linee", c.draw, redo("draw")));
+        parts.push(hint(grid.dots ? "Ogni punto è l’incrocio di due guide." : "Photoshop non ammette guide curve o oblique. Le guide passano per i punti chiave della figura, dove i livelli si agganciano; il disegno sta su un livello bloccato."));
       }
       parts.push(checkbox(grid.dots ? "Crea come punti pieni" : "Crea come tracciati", c.strokes, (on) => { c.strokes = on; renderSettings(); draw(S.slot, 0); }));
       if (c.strokes) parts.push(hint("Livello forma modificabile, senza guide. Il pannello continua a sostituirlo finché non lo stacchi."), actions(small("Stacca dal pannello", release)));

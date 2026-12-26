@@ -8,6 +8,9 @@
  *   select     one of `options` [[value, label], ...]
  *   list       proportions typed as "1, 2, 1"
  *   bento      the tile editor
+ *
+ * Grids with curves or slanted lines also say where their guides go: `keys` names the points
+ * they pass through (see keyPoints), `keyParams` changes the settings used to find them.
  */
 (function (root) {
   const LG = (root.LG = root.LG || {});
@@ -99,7 +102,7 @@
       },
     },
     {
-      id: "concentric", center: (p) => p.origin === "center", name: "Concentrica",
+      id: "concentric", keys: "vertices", center: (p) => p.origin === "center", name: "Concentrica",
       fields: [int("circles", "Cerchi", 1, 200), MARGIN, select("origin", "Origine", [
         ["center", "Centro"], ["top", "In alto"], ["right", "A destra"], ["bottom", "In basso"], ["left", "A sinistra"],
         ["tl", "Alto sinistra"], ["tr", "Alto destra"], ["br", "Basso destra"], ["bl", "Basso sinistra"]])],
@@ -122,7 +125,7 @@
       },
     },
     {
-      id: "radial", center: () => true, name: "Radiale",
+      id: "radial", keys: "both", center: () => true, name: "Radiale",
       fields: [int("rays", "Raggi", 2, 360), num("angle", "Angolo (°)", -360, 360, 1), MARGIN],
       start: () => ({ rays: 12, angle: 0, margin: P(0) }),
       build(area, p) {
@@ -135,7 +138,7 @@
       },
     },
     {
-      id: "armature", center: () => true, name: "Armatura del rettangolo",
+      id: "armature", keys: "both", center: () => true, name: "Armatura del rettangolo",
       fields: [MARGIN],
       start: () => ({ margin: P(0) }),
       build(area, p) {
@@ -267,7 +270,7 @@
       },
     },
     {
-      id: "goldenSpiral", name: "Spirale aurea",
+      id: "goldenSpiral", keys: "vertices", name: "Spirale aurea",
       fields: [int("turns", "Quadrati", 2, 16), select("orientation", "Orientamento", [["auto", "Automatico"], ["landscape", "Orizzontale"], ["portrait", "Verticale"]]),
         select("flip", "Rifletti", [["none", "No"], ["h", "Orizzontale"], ["v", "Verticale"], ["both", "Entrambi"]]), MARGIN],
       start: () => ({ turns: 8, orientation: "auto", flip: "none", margin: P(0) }),
@@ -296,7 +299,7 @@
       build: (area, p) => evenSplit(inside(area, p.margin), 5),
     },
     {
-      id: "ratioFrame", name: "Cornice in proporzione",
+      id: "ratioFrame", keys: "both", name: "Cornice in proporzione",
       fields: [select("ratio", "Proporzione", Object.keys(RATIOS).map((k) => [k, RATIOS[k][0]])),
         select("orientation", "Orientamento", [["landscape", "Orizzontale"], ["portrait", "Verticale"]]), MARGIN],
       start: () => ({ ratio: "root2", orientation: "landscape", margin: P(0) }),
@@ -306,7 +309,7 @@
       },
     },
     {
-      id: "villard", name: "Diagramma di Villard",
+      id: "villard", keys: "both", name: "Diagramma di Villard",
       fields: [int("divisions", "Divisioni", 2, 40), MARGIN],
       start: () => ({ divisions: 4, margin: P(0) }),
       build(area, p) {
@@ -315,7 +318,7 @@
       },
     },
     {
-      id: "dots", name: "Griglia di punti", dots: true,
+      id: "dots", name: "Griglia di punti", dots: true, keys: "centers",
       fields: [int("columns", "Colonne", 1, 200), int("rows", "Righe", 1, 200), len("size", "Punto", 0.1), MARGIN],
       start(area) {
         /* About 400 dots, spaced as evenly as whole rows and columns allow. */
@@ -335,25 +338,25 @@
       },
     },
     {
-      id: "isometric", name: "Isometrica",
+      id: "isometric", keys: "crossings", name: "Isometrica",
       fields: [len("spacing", "Distanza", 0.1), MARGIN],
       start: () => ({ spacing: L(74), margin: P(0) }),
       build: (area, p) => families(inside(area, p.margin), [90, 30, -30], p.spacing),
     },
     {
-      id: "triangular", name: "Triangolare",
+      id: "triangular", keys: "crossings", name: "Triangolare",
       fields: [len("spacing", "Distanza", 0.1), MARGIN],
       start: () => ({ spacing: L(74), margin: P(0) }),
       build: (area, p) => families(inside(area, p.margin), [0, 60, -60], p.spacing),
     },
     {
-      id: "hexagonal", name: "Esagonale",
+      id: "hexagonal", keys: "vertices", name: "Esagonale",
       fields: [len("size", "Misura", 0.1), select("direction", "Direzione", [["flat", "Lato in alto"], ["pointy", "Punta in alto"]]), MARGIN],
       start: () => ({ size: L(120), direction: "flat", margin: P(0) }),
       build: (area, p) => hexagons(inside(area, p.margin), p.size / 2, p.direction === "pointy"),
     },
     {
-      id: "diagonal", name: "Diagonale",
+      id: "diagonal", keys: "crossings", keyParams: (p) => (p.direction === "both" ? { gutter: 0 } : null), name: "Diagonale",
       fields: [num("angle", "Angolo (°)", 1, 89, 1), len("spacing", "Distanza", 0.1), len("gutter", "Spazio"),
         select("direction", "Direzione", [["both", "Entrambe"], ["right", "Salente /"], ["left", "Discendente \\"]]), MARGIN],
       start: () => ({ angle: 45, spacing: L(240), gutter: L(24), direction: "both", margin: P(0) }),
@@ -371,7 +374,7 @@
       build: (area, p) => weightedSplit(inside(area, p.margin), equal(p.divisions).map((_, i) => Math.pow(p.growth, i)), p.direction),
     },
     {
-      id: "dynamicSymmetry", name: "Simmetria dinamica",
+      id: "dynamicSymmetry", keys: "both", name: "Simmetria dinamica",
       fields: [select("diagonal", "Diagonale", [["left", "Sinistra"], ["right", "Destra"], ["both", "Entrambe"]]), MARGIN],
       start: () => ({ diagonal: "left", margin: P(0) }),
       build(area, p) {
@@ -539,18 +542,40 @@
 
   /*
    * What to put in the document: Photoshop guides { v, h } and the paths that must be drawn.
-   * Grids around a centre get two guides through it, so there is something to snap to.
+   *
+   * `mixed` grids have curves or slanted lines, which cannot be guides. For those, opts.guides
+   * chooses "all" (through every key point), "main" (centre and long upright lines) or "none",
+   * and opts.draw whether the lines are drawn as well. `reduced` tells that "all" was too many.
    */
-  function plan(id, area, params, unit, ppi) {
-    const paths = build(id, area, params, unit, ppi), { v, h, drawn } = G.toGuides(paths, area);
-    if (v.length + h.length > MAX_GUIDES) throw new Error(`Troppo fitta: ${v.length + h.length} guide, il massimo è ${MAX_GUIDES}.`);
-    const grid = byId[id];
-    if (grid.center && grid.center(params)) {
-      const b = mapLengths(id, params, (l) => U.toPx(l, unit, ppi)).margin;
-      const add = (list, at) => (list.some((x) => Math.abs(x - at) < 0.01) ? list : list.concat([at]));
-      return { guides: { v: add(v, area.x + b.b + (area.w - 2 * b.b) / 2), h: add(h, area.y + b.a + (area.h - 2 * b.a) / 2) }, paths, drawn };
+  function plan(id, area, params, unit, ppi, opts) {
+    const grid = byId[id], paths = build(id, area, params, unit, ppi), { v, h, drawn } = G.toGuides(paths, area);
+    const tooMany = (g) => g.v.length + g.h.length > MAX_GUIDES;
+    if (!drawn.length) {
+      if (tooMany({ v, h })) throw new Error(`Troppo fitta: ${v.length + h.length} guide, il massimo è ${MAX_GUIDES}.`);
+      return { guides: { v, h }, paths, drawn, mixed: false, reduced: false };
     }
-    return { guides: { v, h }, paths, drawn };
+    const choice = Object.assign({ guides: "all", draw: !grid.dots }, opts), out = { guides: null, paths, drawn: choice.draw ? drawn : [], mixed: true, reduced: false };
+    if (choice.guides === "all") {
+      const other = grid.keyParams && grid.keyParams(params);
+      const found = grid.keys === "centers" ? centers(paths) : G.keyPoints(other ? build(id, area, Object.assign({}, params, other), unit, ppi) : paths, keysOf(grid, params));
+      if (found && !tooMany(found)) out.guides = found; else out.reduced = true;
+    }
+    if (choice.guides !== "none" && !out.guides) out.guides = { v, h };
+    if (out.guides && grid.center && grid.center(params)) {
+      const add = (list, at) => (list.some((x) => Math.abs(x - at) < 0.05) ? list : list.concat([at]));
+      out.guides = { v: add(out.guides.v, area.x + area.w / 2), h: add(out.guides.h, area.y + area.h / 2) };
+    }
+    return out;
+  }
+
+  /* Lines in one direction never cross; their ends are all there is to snap to. */
+  const keysOf = (grid, params) => (grid.id === "diagonal" && params.direction !== "both" ? "vertices" : grid.keys);
+
+  /* The middle of each dot. */
+  function centers(paths) {
+    const boxes = paths.map((p) => [p.pts.map((q) => q.x), p.pts.map((q) => q.y)]), middle = (l) => (Math.min(...l) + Math.max(...l)) / 2;
+    const apart = (values) => values.sort((a, b) => a - b).filter((v, i, all) => i === 0 || v - all[i - 1] > 0.05);
+    return { v: apart(boxes.map((b) => middle(b[0]))), h: apart(boxes.map((b) => middle(b[1]))) };
   }
 
   LG.grids = { GRIDS, byId, MAX_DOTS, MAX_PATHS, MAX_GUIDES, defaults, sanitize, convert, build, plan, parseList, EPS };

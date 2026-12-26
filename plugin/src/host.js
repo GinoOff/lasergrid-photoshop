@@ -517,8 +517,8 @@
     /* ---------- grids ---------- */
 
     /*
-     * Draws or redraws one grid. `job` is { slot, title, guides: { v, h } or null, paths, style,
-     * locked, settings }; paths may be empty when guides say it all.
+     * Draws or redraws one grid. `job` is { slot, title, guides: { v, h } or null, guideColor,
+     * paths, style, locked, settings }; paths may be empty when guides say it all.
      */
     function drawGrid(target, job) {
       return modal(`${PREFIX}: ${job.title}`, target.docId, async () => {
@@ -548,8 +548,9 @@
           if (l !== layer && (!layer || l.id !== layer.id) && l.allLocked && l.name.indexOf(`${PREFIX} ${job.slot} · `) === 0) removeLayer(l);
         }
         const guides = job.guides && job.guides.v.length + job.guides.h.length ? { v: job.guides.v, h: job.guides.h } : null;
-        await addGuides(doc, guides, job.style.color);
-        await record(doc, targetKey(target), job.slot, { settings: job.settings, rect: target.rect, guides, color: job.style.color, layerId: layer ? layer.id : null });
+        const color = job.guideColor || job.style.color;
+        await addGuides(doc, guides, color);
+        await record(doc, targetKey(target), job.slot, { settings: job.settings, rect: target.rect, guides, color, layerId: layer ? layer.id : null });
       });
     }
 

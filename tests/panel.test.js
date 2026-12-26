@@ -170,7 +170,7 @@ test("after a crash the panel says where it happened", async () => {
   await t.settle();
   assert.equal(await t.ui.locator(".notice").count(), 0);
   const log = await t.page.evaluate(() => localStorage.getItem("file:plugin-data:/last-run.txt"));
-  assert.match(log, /chose radial\n(.*\n)*make contentLayer\n(.*\n)*make 2 guides\n/);
+  assert.match(log, /chose radial\n(.*\n)*make contentLayer\n(.*\n)*make 10 guides\n/);
   assert.match(log, /idle\n$/);
   await t.page.evaluate(() => localStorage.setItem("file:plugin-data:/last-run.txt", "LaserGrid\nchose radial\nmake contentLayer\n"));
   await t.page.reload();
@@ -367,13 +367,40 @@ test("strokes are editable and can be detached", async () => {
   await t.card("Radiale").click();
   await t.settle();
   assert.deepEqual((await t.doc()).layers.map((l) => l.name), ["LaserGrid 1 · Radiale", "Griglia Colonne"]);
-  assert.match(await t.ui.locator(".hint").first().textContent(), /solo guide dritte/);
+  assert.match(await t.ui.locator(".hint").first().textContent(), /punti chiave/);
   await t.card("Griglia di punti").click();
+  await t.settle();
+  d = await t.doc();
+  assert.deepEqual([d.layers.map((l) => l.name), d.v.length > 5, d.h.length > 5], [["Griglia Colonne"], true, true], "dots are guides alone");
   await t.check("Crea come punti pieni").click();
   await t.settle();
   d = await t.doc();
   assert.equal(d.layers[0].stroke.fill, true);
   assert.match(await t.ui.locator(".note").textContent(), /punti · Massimo 1000/);
+});
+
+test("guides and drawing of a round grid can be chosen, and the choice stays with that grid", async () => {
+  const t = await open(1);
+  await t.card("Concentrica").click();
+  assert.match(await t.status(), /34 guide e 8 linee su livello/);
+  const guides = t.ui.locator(".field", { hasText: "Guide" });
+  await t.next(guides);
+  assert.match(await t.status(), /: 2 guide e 8 linee/);
+  await t.check("Disegna anche le linee").click();
+  assert.match(await t.status(), /: 2 guide\./);
+  assert.equal((await t.doc()).layers.length, 0);
+  await t.next(guides);
+  assert.match(await t.status(), /Scegli almeno le guide o il disegno/);
+  await t.next(guides);
+  assert.match(await t.status(), /: 34 guide\./);
+  await t.card("Radiale").click();
+  assert.match(await t.status(), /10 guide e 6 linee/);
+  await t.card("Concentrica").click();
+  assert.match(await t.status(), /: 34 guide\./);
+  await t.card("Colonne").click();
+  await t.settle();
+  assert.equal(await guides.count(), 0, "straight grids have nothing to choose");
+  assert.deepEqual(t.errors, []);
 });
 
 test("colour and weight", async () => {
@@ -382,10 +409,11 @@ test("colour and weight", async () => {
   await t.settle();
   await t.button("Colore e linee").click();
   await t.ui.locator(".swatch").nth(2).click();
+  await t.settle();
   await t.input("Spessore").fill("4");
   await t.settle();
   let d = await t.doc();
-  assert.deepEqual([d.layers[0].stroke.color, d.layers[0].stroke.width, d.colors], ["#ff2e88", 4, ["#ff2e88"]]);
+  assert.deepEqual([d.layers[0].stroke.color, d.layers[0].stroke.width, d.colors], ["#ff2e88", 4, ["#a9567a"]], "guides are paler than the drawing");
   await t.card("Colonne").click();
   await t.settle();
   assert.equal(await t.input("Spessore").count(), 0, "guides have no weight");

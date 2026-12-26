@@ -173,8 +173,8 @@
   /*
    * Divides a drawing into Photoshop guides and lines that have to be drawn. Guides are only ever
    * horizontal or vertical and cross the whole canvas. A drawing made of straight upright lines
-   * becomes guides alone. One with curves or slanted lines is drawn whole, so it stays readable,
-   * and its longer upright lines become guides too, to give layers something to snap to.
+   * becomes guides alone. One with curves or slanted lines is drawn whole, so it stays readable;
+   * here only its longer upright lines become guides, and keyPoints finds the rest.
    */
   function toGuides(paths, area) {
     const v = [], h = [];
@@ -192,8 +192,48 @@
     return { v: positions(v), h: positions(h), drawn: upright ? [] : paths };
   }
 
+  /*
+   * Guides through the points that matter in a drawing, so that layers can snap to them even
+   * where the lines themselves cannot be guides: { v, h }. `kind` says which points: the
+   * "vertices" (ends, corners, and where circles touch their box), the "crossings", or "both".
+   * Returns null when there are too many lines to compare.
+   */
+  const MAX_COMPARED = 800;
+
+  function keyPoints(paths, kind) {
+    const points = [], segments = [];
+    for (const { closed, pts } of paths) {
+      if (kind !== "crossings") points.push(...pts);
+      const n = closed ? pts.length : pts.length - 1;
+      for (let i = 0; i < n; i++) {
+        const a = pts[i], b = pts[(i + 1) % pts.length];
+        if (!a.out && !b.in) segments.push([a, b]);
+      }
+    }
+    if (kind !== "vertices") {
+      if (segments.length > MAX_COMPARED) return null;
+      segments.forEach(([a, b], i) => {
+        for (let j = i + 1; j < segments.length; j++) {
+          const p = crossing(a, b, segments[j][0], segments[j][1]);
+          if (p) points.push(p);
+        }
+      });
+    }
+    /* Guides closer than this would look like one thick line. */
+    const apart = (values) => values.sort((a, b) => a - b).filter((v, i, all) => i === 0 || v - all[i - 1] > 0.05);
+    return { v: apart(points.map((p) => p.x)), h: apart(points.map((p) => p.y)) };
+  }
+
+  function crossing(a, b, c, d) {
+    const rx = b.x - a.x, ry = b.y - a.y, sx = d.x - c.x, sy = d.y - c.y, k = rx * sy - ry * sx;
+    if (Math.abs(k) < 1e-6) return null;
+    const t = ((c.x - a.x) * sy - (c.y - a.y) * sx) / k, u = ((c.x - a.x) * ry - (c.y - a.y) * rx) / k;
+    const within = (w) => w > -1e-6 && w < 1 + 1e-6;
+    return within(t) && within(u) ? { x: a.x + t * rx, y: a.y + t * ry } : null;
+  }
+
   LG.geometry = {
     EPS, PHI, pt, line, polyline, rect, arc, arcPoints, circle, roundRect, clipSegment, lineAcross,
-    clipPolyline, lineFamily, unique, sharedOutlines, cells, toGuides,
+    clipPolyline, lineFamily, unique, sharedOutlines, cells, toGuides, keyPoints,
   };
 })(typeof window !== "undefined" ? window : globalThis);

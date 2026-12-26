@@ -6,7 +6,7 @@ Pannello UXP per Adobe Photoshop con 28 griglie di layout, create come **guide v
 
 *Immagine presa dall'anteprima nel browser (`npm run preview`), non da Photoshop.*
 
-> **Stato (1.1.0):** la 1.0.2 crea le griglie in Photoshop senza più chiuderlo. La 1.1.0 passa alle guide vere, riscrive la gestione dei clic e traduce tutto in italiano: queste novità sono provate solo con un Photoshop simulato.
+> **Stato (1.2.0):** griglie, guide e controlli funzionano in Photoshop. Le novità della 1.2.0, cioè le guide sui punti chiave, sono provate solo con un Photoshop simulato.
 
 ## Installazione
 
@@ -41,10 +41,28 @@ Il comando **Plug-in › LaserGrid › Mostra o nascondi le griglie** agisce su 
 
 ## Limiti di Photoshop
 
-- **Le guide sono solo rette orizzontali o verticali e attraversano tutto il documento**, non solo la tavola attiva. 16 griglie su 28 diventano soltanto guide. Le altre 12 hanno curve o linee oblique, che finiscono su un livello forma bloccato: si vede nelle esportazioni e non fa da calamita. Dove possibile si aggiungono guide per il centro e per le linee dritte.
+- **Le guide sono solo rette orizzontali o verticali e attraversano tutto il documento**, non solo la tavola attiva. 17 griglie su 28 sono fatte soltanto di guide. Le altre 11 hanno curve o linee oblique: vedi la tabella qui sotto.
 - Photoshop non può nascondere una singola guida: l'occhio del pannello toglie le guide della griglia e poi le rimette.
 - Ogni ridisegno è un passo nella cronologia.
 - Le impostazioni sono salvate nei metadati del documento, quindi restano nel PSD.
+
+### Griglie con curve o linee oblique
+
+Le guide passano per i punti chiave della figura, così i livelli si agganciano lì. Il disegno sta su un livello forma bloccato, che non fa da calamita e si vede nelle esportazioni: si può togliere con **Disegna anche le linee**. Il campo **Guide** permette di averne meno (**Essenziali**) o nessuna.
+
+| Griglia | Dove passano le guide |
+| --- | --- |
+| Concentrica | Centro e bordi di ogni cerchio |
+| Radiale | Centro e punti in cui i raggi toccano i margini |
+| Armatura del rettangolo | Tutti gli incroci: metà, terzi, quarti e quinti |
+| Spirale aurea | Tutti i tagli aurei, dove la spirale passa da un quadrato all'altro |
+| Cornice in proporzione | Bordi della cornice e centro |
+| Diagramma di Villard | Divisioni e incroci con le diagonali |
+| Griglia di punti | Una riga e una colonna di guide per ogni punto: non serve il disegno |
+| Isometrica, Triangolare | Tutti i vertici dei triangoli |
+| Esagonale | Tutti i vertici degli esagoni |
+| Diagonale | Gli incroci, oppure gli estremi se le linee vanno in un solo verso |
+| Simmetria dinamica | Estremi e incroci delle diagonali con le perpendicolari |
 
 ## Cosa è ricostruito e cosa no
 
