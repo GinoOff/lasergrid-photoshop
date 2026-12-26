@@ -133,8 +133,17 @@
     const { app, core, action, constants } = ps;
     const list = (collection) => (collection ? Array.from(collection) : []);
 
+    /* A command in a few words, for the trace: "make contentLayer". */
+    function label(c) {
+      const t = (c._target || [])[0] || {};
+      return [c._obj, t._property || t._value || t._ref || (c.new && c.new._obj)].filter(Boolean).join(" ");
+    }
+
+    let working = false;
+
     /* batchPlay reports most failures as a result object instead of throwing. */
     async function play(...commands) {
+      if (working) LG.trace.step(commands.map(label).join(", "));
       const quiet = { _options: { dialogOptions: "dontDisplay" } };
       const results = await action.batchPlay(commands.map((c) => Object.assign({}, c, quiet)), {});
       const failed = results.find((r) => r && r._obj === "error");
@@ -150,7 +159,10 @@
     async function modal(name, docId, fn) {
       let result;
       try {
+        LG.trace.step(name);
         await core.executeAsModal(async (context) => {
+          working = true;
+          LG.trace.step("modal scope open");
           const history = docId ? await context.hostControl.suspendHistory({ documentID: docId, name }) : null;
           try {
             result = await fn();
@@ -163,7 +175,10 @@
       } catch (e) {
         if (e && e.number === 9) throw new Error("Photoshop is busy. Finish the current command and try again.");
         throw e instanceof Error ? e : new Error((e && e.message) || String(e));
+      } finally {
+        working = false;
       }
+      LG.trace.step("modal scope closed");
       return result;
     }
 
@@ -285,6 +300,7 @@
     async function makeShape(doc, paths, style) {
       await fromTopLeft(doc, (origin) => shapeFromPaths(doc, shift(paths, -origin.x, -origin.y), style));
       const layer = list(doc.activeLayers)[0];
+      LG.trace.step("check position");
       await settle(layer, paths, style.filled ? 0 : style.weight);
       return layer;
     }
@@ -354,6 +370,7 @@
     /* Removes the guides a grid added, leaving the user's own alone, and adds the new ones. */
     function replaceGuides(doc, before, after) {
       if (!before && !after) return null;
+      LG.trace.step("replace guides");
       return fromTopLeft(doc, async (origin) => {
         const D = constants.Direction;
         if (before) removeGuides(doc, before, origin);
@@ -389,12 +406,14 @@
         if (target.kind === "artboard") await selectLayers([target.layerId]);
 
         const layer = await makeShape(doc, job.paths, job.style);
+        LG.trace.step("name and stack layer");
         layer.name = `${PREFIX} ${job.slot} · ${job.title}`;
         toTop(doc, target, layer);
 
         const guides = job.guides ? { v: job.guides.v, h: job.guides.h } : null;
         await replaceGuides(doc, old && old.data.guides, guides);
         if (old) {
+          LG.trace.step("remove old layer");
           layer.visible = old.visible;
           removeLayer(old.layer);
         }
@@ -405,7 +424,10 @@
           _target: [{ _ref: "property", _property: "XMPMetadataAsUTF8" }, { _ref: "layer", _id: layer.id }],
           to: { _obj: "layer", XMPMetadataAsUTF8: toXmp(data) },
         });
-        if (job.locked) layer.allLocked = true;
+        if (job.locked) {
+          LG.trace.step("lock layer");
+          layer.allLocked = true;
+        }
         await selectLayers(before.filter((id) => !old || id !== old.layer.id));
         return { layerId: layer.id };
       });
@@ -546,10 +568,10 @@
       });
     }
 
-    const EVENTS = ["select", "open", "close", "make", "newDocument", "delete", "move", "set", "undoEvent", "historyStateChanged",
-      "editArtboardEvent", "canvasSize", "imageSize", "crop", "duplicate"];
+    /* Every edit adds a history state, so few events are enough to notice changes. */
+    const EVENTS = ["select", "open", "close", "make", "delete", "historyStateChanged"];
 
-    /* The panel also polls, so it still works if Photoshop refuses the listener. */
+    /* The panel also refreshes when the pointer enters it, so it works without the listener too. */
     async function onChange(fn) {
       try { await action.addNotificationListener(EVENTS, fn); } catch (e) { console.warn("LaserGrid: no notifications", e); }
     }

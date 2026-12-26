@@ -6,7 +6,7 @@ Pannello UXP per Adobe Photoshop con 28 griglie di layout e 55 formati di artboa
 
 *Immagine presa dall'anteprima nel browser (`npm run preview`), non da Photoshop.*
 
-> **Stato:** il plugin è stato provato solo con un Photoshop simulato, mai in quello vero. Dopo l'installazione apri il menu del pannello e scegli **Run Self-Test**: in un documento temporaneo prova tutte le griglie e le altre funzioni, poi mostra un resoconto da copiare.
+> **Stato (1.0.1):** la 1.0.0 faceva chiudere Photoshop e mostrava solo due griglie. La 1.0.1 corregge l'elenco e toglie le cause sospette del crash, ma non è ancora stata confermata in Photoshop: i test automatici usano un Photoshop simulato.
 
 ## Installazione
 
@@ -16,6 +16,12 @@ Serve Photoshop 24.2 (febbraio 2023) o successivo, su Windows o macOS.
 2. In Photoshop apri **Plugin › LaserGrid › LaserGrid**.
 
 In alternativa, con [UXP Developer Tool](https://developer.adobe.com/photoshop/uxp/2022/guides/devtool/): **Add Plugin**, scegli `plugin/manifest.json`, poi **Load**.
+
+Dopo l'installazione apri il menu del pannello e scegli **Run Self-Test**: in un documento temporaneo prova tutte le griglie e le altre funzioni, poi mostra un resoconto da copiare.
+
+### Se Photoshop si chiude
+
+Il plugin annota su disco ogni passo prima di eseguirlo. Riapri Photoshop e il pannello: un avviso giallo indica l'ultimo passo, e **Details** mostra l'elenco completo. Se l'avviso non compare, lo stesso elenco è nel menu del pannello, alla voce **Show Last Session**.
 
 ## Uso
 
@@ -28,7 +34,7 @@ In alternativa, con [UXP Developer Tool](https://developer.adobe.com/photoshop/u
 - **Save Custom Grid**: salva le impostazioni nella scheda **Custom**.
 - **Bento**: trascina sulle celle per unirle, clicca un riquadro per dividerlo.
 
-**Artboards.** Scegli un formato o scrivi le misure, poi **Create Artboard**. L'icona accanto adatta il livello selezionato all'artboard; se non c'è un livello adatto, crea uno sfondo con il colore di primo piano.
+**Artboards.** Scegli un formato o scrivi le misure, poi **Create Artboard**. **Fit Background** adatta il livello selezionato all'artboard; se non c'è un livello adatto, crea uno sfondo con il colore di primo piano.
 
 Il comando **Plugin › LaserGrid › Show or Hide All Grids** nasconde o mostra tutte le griglie del documento.
 
@@ -63,5 +69,5 @@ Serve Node 20 o successivo. Il plugin non ha dipendenze né passaggi di compilaz
 | `grids.js`, `geometry.js`, `bento.js` | Le griglie e i loro campi, senza dipendenze da Photoshop |
 | `host.js` | Tutto ciò che parla con Photoshop |
 | `panel.js` | L'interfaccia |
-| `selftest.js` | Il controllo da eseguire dentro Photoshop |
+| `selftest.js`, `trace.js` | Il controllo da eseguire dentro Photoshop e il registro dei passi |
 | `formats.js`, `store.js`, `units.js`, `main.js` | Formati, preset salvati, unità di misura, avvio |

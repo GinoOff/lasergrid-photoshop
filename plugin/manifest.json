@@ -2,7 +2,7 @@
   "manifestVersion": 5,
   "id": "com.lasergrid.photoshop",
   "name": "LaserGrid",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "main": "index.html",
   "host": { "app": "PS", "minVersion": "24.2.0" },
   "entrypoints": [
@@ -10,10 +10,10 @@
       "type": "panel",
       "id": "lasergrid",
       "label": { "default": "LaserGrid" },
-      "minimumSize": { "width": 250, "height": 360 },
+      "minimumSize": { "width": 270, "height": 400 },
       "maximumSize": { "width": 700, "height": 2000 },
-      "preferredDockedSize": { "width": 290, "height": 640 },
-      "preferredFloatingSize": { "width": 300, "height": 760 },
+      "preferredDockedSize": { "width": 300, "height": 640 },
+      "preferredFloatingSize": { "width": 310, "height": 760 },
       "icons": [
         { "width": 23, "height": 23, "path": "icons/panel-dark.png", "scale": [1, 2], "theme": ["darkest", "dark", "medium"] },
         { "width": 23, "height": 23, "path": "icons/panel-light.png", "scale": [1, 2], "theme": ["lightest", "light"] }

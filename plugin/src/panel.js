@@ -25,13 +25,16 @@
     return node;
   }
 
+  /*
+   * Event handlers only note what to do; the work starts once Photoshop has finished with the
+   * event. Taking an element away while its own event is being handled is asking for trouble.
+   */
+  const later = (fn) => (e) => { const shift = !!(e && e.shiftKey); setTimeout(() => fn({ shiftKey: shift }), 0); };
+
   /* Styled divs stand in for buttons: UXP draws native buttons its own way. */
   function button(cls, action, props, ...children) {
-    const run = (e) => { e.stopPropagation(); action(e); };
-    return el("div", Object.assign({
-      class: cls, tabindex: "0", role: "button", onclick: run,
-      onkeydown: (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); run(e); } },
-    }, props), ...children);
+    const run = later(action);
+    return el("div", Object.assign({ class: cls, onclick: (e) => { e.stopPropagation(); run(e); } }, props), ...children);
   }
 
   const icon = (name) => el("img", { class: "icon", src: `icons/${name}.png` });
@@ -68,17 +71,45 @@
       if (e.key === "ArrowUp" || e.key === "ArrowDown") { e.preventDefault(); nudge(e.key === "ArrowUp" ? 1 : -1, e); }
     });
     return el("div", { class: "stepper" }, input, el("div", { class: "arrows" },
-      button("arrow", (e) => nudge(1, e), { tabindex: null }, icon("up")),
-      button("arrow", (e) => nudge(-1, e), { tabindex: null }, icon("down"))));
+      button("arrow", (e) => nudge(1, e), null, icon("up")),
+      button("arrow", (e) => nudge(-1, e), null, icon("down"))));
   }
 
   function dropdown(options, value, set) {
     const node = el("select", { class: "select" }, options.map(([v, label]) => el("option", { value: v, selected: v === value }, label)));
-    node.addEventListener("change", () => set(node.value));
+    node.addEventListener("change", later(() => set(node.value)));
     return node;
   }
 
   const field = (label, control, cls, extra) => el("div", { class: "field" + (cls ? " " + cls : "") }, el("div", { class: "label-row" }, el("div", { class: "label" }, label), extra), control);
+
+  /*
+   * Lays items out in rows of n. Photoshop collapses wrapped flex lines inside a scrolling area,
+   * so rows are always explicit and nothing relies on wrapping.
+   */
+  function rows(items, n, cls) {
+    const out = [];
+    for (let i = 0; i < items.length; i += n) {
+      const line = items.slice(i, i + n);
+      while (line.length < n) line.push(el("div", { class: "blank" }));
+      out.push(el("div", { class: cls }, line));
+    }
+    return out;
+  }
+
+  /* Fields three to a row; wide ones two to a row. */
+  function fieldRows(fields) {
+    const out = [];
+    let line = [], wide = false;
+    const flush = () => { if (line.length) out.push(...rows(line, wide ? 2 : 3, "field-row")); line = []; };
+    for (const f of fields.flat().filter(Boolean)) {
+      const w = f.className.indexOf("wide") >= 0;
+      if (w !== wide) { flush(); wide = w; }
+      line.push(f);
+    }
+    flush();
+    return out;
+  }
 
   /* ---------- panel ---------- */
 
@@ -91,7 +122,7 @@
       size: { w: 1080, h: 1350, unit: "px", name: "Instagram Portrait Post", id: "instagram-portrait-post" },
       ppi: Object.assign({ screen: 72, print: 300 }, store.get("ppi")), newDocument: false,
       target: null, grids: {}, loaded: {}, configs: { 1: null, 2: null }, slot: 1, second: false,
-      clipboard: null, saveOpen: false, saveName: "", lineOpen: false, outdated: false,
+      clipboard: null, saveOpen: false, saveName: "", lineOpen: false, outdated: false, crash: LG.trace.interrupted ? LG.trace.previous : null,
       status: { text: "", bad: false },
     };
     /* Settings tried for each grid on each artboard, so switching back and forth loses nothing. */
@@ -112,6 +143,10 @@
       children.flat().forEach((c) => { if (c) node.appendChild(c); });
       if (top) node.scrollTop = top;
     };
+    /* Shows one child, leaving it in place when it is already there. */
+    const show = (node, child) => { if (node.firstChild !== child || node.childNodes.length !== 1) fill(node, child); };
+    const mark = (node, cls, on) => { const c = cls + (on ? " on" : ""); if (node.className !== c) node.className = c; };
+    const write = (node, text) => { if (node.textContent !== text) node.textContent = text; };
 
     function say(text, bad) {
       S.status = { text, bad: !!bad };
@@ -125,7 +160,8 @@
 
     function enqueue(work) {
       waiting++;
-      chain = chain.then(work).catch((e) => say(e.message || String(e), true)).then(() => { waiting--; if (!waiting) refreshSoon(); });
+      chain = chain.then(work).catch((e) => { LG.trace.step("error: " + (e.message || e)); say(e.message || String(e), true); })
+        .then(() => { waiting--; if (!waiting) { LG.trace.idle(); refreshSoon(); } });
       return chain;
     }
 
@@ -203,10 +239,11 @@
     }
 
     function chooseGrid(id) {
+      LG.trace.step("chose " + id);
       if (!needTarget()) return;
       applyConfig(S.slot, Object.assign({ grid: id }, memory[memoryKey(S.slot, id)]));
       renderList(); renderSettings();
-      ui.settings.scrollTop = 0;
+      if (ui.settings.scrollTop) ui.settings.scrollTop = 0;
       draw(S.slot, 0);
     }
 
@@ -315,7 +352,7 @@
       }
       if (resized || renamed) { renderTop(); if (S.tab === "artboards") renderSettings(); }
       if (update && S.tab === "grids") { renderList(); renderSettings(); }
-      if (moved) ui.settings.scrollTop = 0;
+      if (moved && ui.settings.scrollTop) ui.settings.scrollTop = 0;
     }
 
     /* ---------- rendering ---------- */
@@ -324,74 +361,93 @@
       renderTabs(); renderTop(); renderList(); renderSettings();
     }
 
-    function renderTabs() {
-      const tab = (id, label) => button("tab" + (S.tab === id ? " on" : ""), () => {
+    const tabs = {};
+    for (const [id, label] of [["grids", "GRIDS"], ["artboards", "ARTBOARDS"]]) {
+      tabs[id] = button("tab", () => {
         if (S.tab === id) return;
         S.tab = id;
         store.set("tab", id);
         S.saveOpen = false;
         S.saveName = "";
         render();
-        ui.list.scrollTop = 0; ui.settings.scrollTop = 0;
+        toTop();
       }, null, label);
-      fill(ui.tabs, tab("grids", "GRIDS"), tab("artboards", "ARTBOARDS"));
+      ui.tabs.appendChild(tabs[id]);
     }
 
-    const segments = (value, set, ...items) => el("div", { class: "segments" }, items.map(([id, label]) =>
-      button("segment" + (value === id ? " on" : ""), () => set(id), null, label)));
+    function renderTabs() {
+      for (const id of Object.keys(tabs)) mark(tabs[id], "tab", S.tab === id);
+    }
+
+    const toTop = () => { for (const n of [ui.list, ui.settings]) if (n.scrollTop) n.scrollTop = 0; };
+
+    /* The two-way switch between built-in and saved items. */
+    function segments(key, label) {
+      const parts = [["all", label], ["custom", "Custom"]].map(([id, text]) => [id, button("segment", () => { S[key] = id; renderTop(); renderList(); toTop(); }, null, text)]);
+      return { node: el("div", { class: "segments" }, parts.map((p) => p[1])), update: () => parts.forEach(([id, node]) => mark(node, "segment", S[key] === id)) };
+    }
+
+    const gridTop = (() => {
+      const name = el("div", { class: "target" }), size = el("div", { class: "size" }), choice = segments("gridView", "All grids");
+      const node = el("div", null, el("div", { class: "readout" }, name, size, dropdown(U.UNITS.map((u) => [u, u]), S.unit, setUnit)), choice.node);
+      return { node, update() {
+        const t = S.target, n = (v) => U.round(U.fromPx(v, S.unit, t.ppi), S.unit);
+        write(name, t ? t.name : "No document");
+        write(size, t ? `${n(t.rect.w)} × ${n(t.rect.h)}` : "");
+        choice.update();
+      } };
+    })();
+
+    const formatTop = (() => {
+      const search = el("input", { type: "text", class: "search", placeholder: "Find a format" }), choice = segments("formatView", "All artboards");
+      search.addEventListener("input", later(() => { S.query = search.value; renderList(); }));
+      const category = dropdown([["all", "All formats"]].concat(F.CATEGORIES), S.category, (v) => { S.category = v; renderList(); toTop(); });
+      return { node: el("div", null, el("div", { class: "heading" }, "Choose a format"), el("div", { class: "row" }, el("div", { class: "grow" }, search), category), choice.node), update: choice.update };
+    })();
 
     function renderTop() {
-      if (S.tab === "grids") {
-        const t = S.target, n = (v) => U.round(U.fromPx(v, S.unit, t.ppi), S.unit);
-        fill(ui.top,
-          el("div", { class: "readout" },
-            el("div", { class: "target" }, t ? t.name : "No document"),
-            el("div", { class: "size" }, t ? `${n(t.rect.w)} × ${n(t.rect.h)}` : ""),
-            dropdown(U.UNITS.map((u) => [u, u]), S.unit, setUnit)),
-          segments(S.gridView, (v) => { S.gridView = v; renderTop(); renderList(); ui.list.scrollTop = 0; }, ["all", "All grids"], ["custom", "Custom"]));
-        return;
-      }
-      const search = el("input", { type: "text", class: "search", placeholder: "Find a format" });
-      search.value = S.query;
-      search.addEventListener("input", () => { S.query = search.value; renderList(); });
-      fill(ui.top,
-        el("div", { class: "heading" }, "Choose a format"),
-        el("div", { class: "row" }, el("div", { class: "grow" }, search),
-          dropdown([["all", "All formats"]].concat(F.CATEGORIES), S.category, (v) => { S.category = v; renderList(); ui.list.scrollTop = 0; })),
-        segments(S.formatView, (v) => { S.formatView = v; renderTop(); renderList(); ui.list.scrollTop = 0; }, ["all", "All artboards"], ["custom", "Custom"]));
+      const view = S.tab === "grids" ? gridTop : formatTop;
+      view.update();
+      show(ui.top, view.node);
     }
 
     const empty = (text) => el("div", { class: "empty" }, text);
 
     function card(opts) {
-      return button("card" + (opts.on ? " on" : ""), opts.action, { title: opts.name },
-        el("div", { class: "card-in" }, opts.picture, el("div", { class: "card-name" }, opts.name), opts.detail && el("div", { class: "card-detail" }, opts.detail),
-          opts.remove && button("card-x", opts.remove, { title: "Delete" }, icon("close"))));
+      return button("card" + (opts.on ? " on" : ""), opts.action, null,
+        opts.picture, el("div", { class: "card-name" }, opts.name), opts.detail && el("div", { class: "card-detail" }, opts.detail),
+        opts.remove && button("card-x", opts.remove, null, icon("close")));
     }
 
     const thumb = (id) => el("img", { class: "thumb", src: `thumbs/${id}.png` });
+    const cardRows = (cards, cls) => el("div", null, rows(cards, 2, "card-row" + (cls || "")));
+
+    /* The 28 grid cards are made once and stay; only the highlight moves. */
+    const gridCards = Grids.GRIDS.map((g) => [g.id, card({ name: g.name, picture: thumb(g.id), action: () => chooseGrid(g.id) })]);
+    const gridList = cardRows(gridCards.map((c) => c[1]));
 
     function renderList() {
       if (S.tab === "grids") {
         const c = config();
         if (S.gridView === "all") {
-          fill(ui.list, Grids.GRIDS.map((g) => card({ name: g.name, picture: thumb(g.id), on: !!c && c.grid === g.id, action: () => chooseGrid(g.id) })));
+          gridCards.forEach(([id, node]) => mark(node, "card", !!c && c.grid === id));
+          show(ui.list, gridList);
           return;
         }
         const saved = store.get("grids").filter((g) => Grids.byId[g.config.grid]);
-        fill(ui.list, saved.length ? saved.map((g) => card({
+        fill(ui.list, saved.length ? cardRows(saved.map((g) => card({
           name: g.name, detail: Grids.byId[g.config.grid].name, picture: thumb(g.config.grid), action: () => useConfig(g.config),
           remove: () => { store.remove("grids", g.id); renderList(); say(`Deleted “${g.name}”.`); },
-        })) : empty("No saved grids yet. Set up a grid, then use Save Custom Grid."));
+        })), " tall") : empty("No saved grids yet. Set up a grid, then use Save Custom Grid."));
         return;
       }
       const custom = S.formatView === "custom", all = custom ? store.get("formats") : F.FORMATS;
       const found = F.find(all, S.query, custom ? "all" : S.category);
-      fill(ui.list, found.length ? found.map((f) => card({
+      fill(ui.list, found.length ? cardRows(found.map((f) => card({
         name: f.name, detail: `${f.w} × ${f.h} ${f.unit}`, picture: outline(f), on: S.size.id === f.id,
         action: () => { S.size = { w: f.w, h: f.h, unit: f.unit, name: f.name, id: f.id }; renderList(); renderSettings(); },
         remove: custom ? () => { store.remove("formats", f.id); renderList(); say(`Deleted “${f.name}”.`); } : null,
-      })) : empty(all.length ? "No format matches." : "No saved artboards yet. Set a size, then use Save Custom Artboard."));
+      })), " tall") : empty(all.length ? "No format matches." : "No saved artboards yet. Set a size, then use Save Custom Artboard."));
     }
 
     /* A small rectangle in the format's proportions. */
@@ -413,7 +469,7 @@
         renderList(); renderSettings();
         say(`Saved “${text}” under Custom.`);
       };
-      name.addEventListener("keydown", (e) => { if (e.key === "Enter") go(); });
+      name.addEventListener("keydown", (e) => { if (e.key === "Enter") later(go)(e); });
       return el("div", { class: "fold" },
         button("fold-title", () => { S.saveOpen = !open; renderSettings(); }, null, icon(open ? "open" : "closed"), title),
         open && el("div", { class: "row fold-body" }, el("div", { class: "grow" }, name), button("btn", go, null, "Save")));
@@ -422,6 +478,7 @@
     function renderSettings() {
       if (S.tab === "artboards") { renderArtboardSettings(); return; }
       const c = config(), parts = [];
+      if (S.crash) parts.push(crashNotice());
       if (S.second) {
         const name = (slot) => (S.configs[slot] ? Grids.byId[S.configs[slot].grid].name : "Choose…");
         parts.push(el("div", { class: "slots" }, [1, 2].map((slot) => button("slot" + (S.slot === slot ? " on" : ""),
@@ -438,24 +495,26 @@
 
       const grid = Grids.byId[c.grid], shown = S.grids[S.slot], hidden = shown && !shown.visible;
       parts.push(el("div", { class: "title-row" }, el("div", { class: "title" }, grid.name),
-        button("icon-btn" + (hidden ? "" : " on"), toggleVisible, { title: hidden ? "Show grid" : "Hide grid" }, icon(hidden ? "hidden" : "eye"))));
+        button("icon-btn", toggleVisible, null, icon(hidden ? "hidden" : "eye"))));
       parts.push(el("div", { class: "actions" },
         button("btn small", () => { S.clipboard = copy(c); say("Grid copied. Select another artboard and paste."); renderSettings(); }, null, "Copy"),
         button("btn small" + (S.clipboard ? "" : " off"), () => { if (S.clipboard) useConfig(S.clipboard); }, null, "Paste"),
-        button("btn small", () => useConfig({ grid: c.grid }), { title: "Back to the starting values" }, "Reset"),
+        button("btn small", () => useConfig({ grid: c.grid }), null, "Reset"),
         button("btn small", () => removeGrid(S.slot), null, "Remove")));
 
       const q = S.target && S.target.rect, drawn = shown && shown.data.rect;
       S.outdated = !!(drawn && q && (Math.abs(drawn.w - q.w) > 0.5 || Math.abs(drawn.h - q.h) > 0.5));
       if (S.outdated) {
-        parts.push(el("div", { class: "notice" }, el("div", { class: "grow" }, "The size changed since this grid was drawn."), button("btn small", () => draw(S.slot, 0), null, "Update")));
+        parts.push(el("div", { class: "notice" }, el("div", null, "The size changed since this grid was drawn."), el("div", { class: "actions" }, button("btn small", () => draw(S.slot, 0), null, "Update"))));
       }
 
       const note = el("div", { class: "note" });
       const updateNote = () => { note.textContent = grid.note ? grid.note(c.params) : ""; };
       updateNote();
       const set = (key, value) => { c.params = Object.assign({}, c.params, { [key]: value }); updateNote(); changed(); };
-      parts.push(el("div", { class: "fields" }, grid.fields.map((f) => fieldFor(f, c, set))));
+      const isBento = (f) => f.type === "bento";
+      parts.push(...fieldRows(grid.fields.filter((f) => !isBento(f)).map((f) => fieldFor(f, c, set))));
+      parts.push(...grid.fields.filter(isBento).map((f) => bentoField(f, c, set)));
       if (grid.note) parts.push(note);
 
       parts.push(checkbox(grid.dots ? "Create as filled dots" : "Create as strokes", c.strokes, (on) => { c.strokes = on; renderSettings(); draw(S.slot, 0); }));
@@ -487,7 +546,6 @@
         input.addEventListener("change", () => { input.value = c.params[f.key].join(", "); });
         return field(f.label, input, "wide");
       }
-      if (f.type === "bento") return bentoField(f, c, set);
 
       const link = button("link" + (v.linked ? " on" : ""), () => {
         const now = c.params[f.key], b = now.linked ? now.b : now.a;
@@ -495,10 +553,10 @@
         c.params = Object.assign({}, c.params, { [f.key]: { linked: !now.linked, a: now.a, b } });
         renderSettings();
         if (redraw) changed();
-      }, { title: v.linked ? "Set the two values separately" : "Use one value for both" }, icon(v.linked ? "linked" : "unlinked"));
+      }, null, icon(v.linked ? "linked" : "unlinked"));
       if (v.linked) return field(f.label + unit, length(v.a, (n) => set(f.key, { linked: true, a: n, b: n })), "", link);
       const part = (key) => length(v[key], (n) => set(f.key, Object.assign({}, c.params[f.key], { [key]: n })));
-      return el("div", { class: "pair" }, field(f.a + unit, part("a")), field(f.b + unit, part("b"), "", link));
+      return [field(f.a + unit, part("a"), "wide"), field(f.b + unit, part("b"), "wide", link)];
     }
 
     let redrawBento = () => {};
@@ -535,7 +593,7 @@
         document.addEventListener("mouseup", end);
       });
       redrawBento();
-      return el("div", { class: "field full" },
+      return el("div", null,
         el("div", { class: "label-row" }, el("div", { class: "label" }, f.label)), board,
         el("div", { class: "hint" }, "Drag across cells to join them. Click a tile to split it."),
         el("div", { class: "actions" },
@@ -550,16 +608,16 @@
       const setColor = (hex) => { c.color = hex; renderSettings(); draw(S.slot); };
       const hex = el("input", { type: "text", class: "hex" });
       hex.value = c.color;
-      hex.addEventListener("change", () => {
+      hex.addEventListener("change", later(() => {
         const m = /^#?([0-9a-f]{6})$/i.exec(hex.value.trim());
         if (m) setColor("#" + m[1].toLowerCase()); else hex.value = c.color;
-      });
+      }));
       const weight = stepper({ value: c.weight || autoWeight(S.target.rect), min: 0.25, max: 200, step: 1, set: (n) => { c.weight = n; draw(S.slot); } });
       let straight = null;
       try { straight = G.guidePositions(Grids.build(c.grid, S.target.rect, c.params, c.unit, S.target.ppi)); } catch (e) { /* shown when drawing */ }
       box.appendChild(el("div", { class: "fold-body" },
-        el("div", { class: "swatches" }, COLORS.map((h) => button("swatch" + (h === c.color ? " on" : ""), () => setColor(h), { title: h }, el("div", { class: "swatch-in", style: { backgroundColor: h } }))), hex),
-        el("div", { class: "fields" }, field("Weight (px)", weight)),
+        el("div", { class: "swatches" }, COLORS.map((h) => button("swatch" + (h === c.color ? " on" : ""), () => setColor(h), null, el("div", { class: "swatch-in", style: { backgroundColor: h } })))),
+        fieldRows([field("Colour", hex), field("Weight (px)", weight)]),
         straight || c.guides
           ? checkbox("Add Photoshop guides too", c.guides, (on) => { c.guides = on; renderSettings(); draw(S.slot, 0); })
           : el("div", { class: "hint" }, "Photoshop guides can only be straight horizontal or vertical lines, so this grid cannot use them.")));
@@ -578,20 +636,22 @@
         renderSettings();
       });
       fill(ui.settings,
+        S.crash && crashNotice(),
         el("div", { class: "heading" }, "Adjust size"),
-        el("div", { class: "fields" },
+        fieldRows([
           field("Width", size("w")),
-          field("Height", size("h"), "", button("link on", () => { const w = z.w; z.w = z.h; z.h = w; renderSettings(); }, { title: "Swap width and height" }, icon("swap"))),
+          field("Height", size("h"), "", button("link", () => { const w = z.w; z.w = z.h; z.h = w; renderSettings(); }, null, icon("swap"))),
           field("Units", units),
-          fresh && field("Resolution (ppi)", stepper({ value: S.ppi[medium], min: 1, max: 9999, step: 1, set: (n) => { S.ppi[medium] = n; store.set("ppi", S.ppi); } }))),
+          fresh && field("Pixels per inch", stepper({ value: S.ppi[medium], min: 1, max: 9999, step: 1, set: (n) => { S.ppi[medium] = n; store.set("ppi", S.ppi); } })),
+        ]),
         checkbox("Create new document", fresh, (on) => {
           if (!S.target) { say("No document is open, so a new one will be created."); return; }
           S.newDocument = on; renderSettings();
         }),
         saveBox("Save Custom Artboard", "Name", (name) => store.add("formats", { name, w: z.w, h: z.h, unit: z.unit })),
-        el("div", { class: "row create" },
-          button("btn big grow", createArtboard, null, "Create Artboard"),
-          button("icon-btn big", fitBackground, { title: "Fit the selected layer to the artboard, or add a background in the foreground colour" }, icon("fit"))));
+        button("btn big", createArtboard, null, "Create Artboard"),
+        button("btn fit", fitBackground, null, "Fit Background"),
+        el("div", { class: "hint" }, "Fits the selected layer to the artboard, or adds a background in the foreground colour."));
     }
 
     function createArtboard() {
@@ -612,26 +672,41 @@
       enqueue(async () => { say(await host.fitBackground(target) === "fitted" ? "Fitted the layer to the artboard." : "Added a background in the foreground colour."); });
     }
 
-    /* Shows the self-test report in place of the settings. */
+    /* Shows text to select and copy in place of the settings. */
+    function report(title, text) {
+      const box = el("textarea", { class: "report" });
+      box.value = text;
+      fill(ui.settings, el("div", { class: "heading" }, title), box, el("div", { class: "actions" }, button("btn small", renderSettings, null, "Close")));
+    }
+
+    function lastRun() {
+      report("Last session", LG.trace.previous.join("\n") || "Nothing recorded.");
+    }
+
+    /* Shown when the last session stopped halfway through something. */
+    function crashNotice() {
+      return el("div", { class: "notice" },
+        el("div", null, "Photoshop closed while LaserGrid was working. Last step:"),
+        el("div", { class: "notice-step" }, S.crash[S.crash.length - 1]),
+        el("div", { class: "actions" }, button("btn small", lastRun, null, "Details"), button("btn small", () => { S.crash = null; renderSettings(); }, null, "Dismiss")));
+    }
+
     function selfTest() {
       return enqueue(async () => {
         say("Self-test running…");
-        const report = await LG.selfTest(host, (text) => say(text));
-        const box = el("textarea", { class: "report" });
-        box.value = report.text;
-        fill(ui.settings, el("div", { class: "heading" }, report.failed ? `Self-test: ${report.failed} failed` : "Self-test passed"), box,
-          el("div", { class: "actions" }, button("btn small", renderSettings, null, "Close")));
-        say(report.failed ? "Select the report text and copy it." : "All checks passed.", report.failed > 0);
+        const result = await LG.selfTest(host, (text) => { LG.trace.step(text); say(text); });
+        report(result.failed ? `Self-test: ${result.failed} failed` : "Self-test passed", result.text);
+        say(result.failed ? "Select the report text and copy it." : "All checks passed.", result.failed > 0);
       });
     }
 
     render();
     host.onChange(refreshSoon);
-    refresh();
-    /* Some changes, such as resizing an artboard by hand, send no event worth listening for. */
-    setInterval(refresh, 1500);
+    /* Catches changes that sent no event by the time the user turns to the panel. */
+    ui.settings.parentNode.addEventListener("mouseenter", refreshSoon);
+    refreshSoon();
 
-    return { refresh, toggleAll, selfTest, state: S, idle: () => !waiting && !timer };
+    return { refresh, toggleAll, selfTest, lastRun, state: S, idle: () => !waiting && !timer };
   }
 
   LG.createPanel = createPanel;

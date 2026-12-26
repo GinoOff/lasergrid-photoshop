@@ -3,6 +3,11 @@
   const mock = window.createMockPhotoshop({ artboardOrigin: true, emptyMask: /emptyMask/.test(location.search) });
   const preview = (window.preview = { mock, entry: null });
   preview.modules = { photoshop: mock.photoshop, uxp: { entrypoints: { setup: (e) => { preview.entry = e; } }, host: { version: "simulated" } }, os: { platform: () => "preview" } };
+  /* Files live in local storage, so they survive a reload like the real plugin folder. */
+  preview.modules.fs = {
+    readFileSync(name) { const t = localStorage.getItem("file:" + name); if (t === null) throw new Error("No such file"); return t; },
+    writeFileSync(name, text) { localStorage.setItem("file:" + name, text); },
+  };
 
   const canvas = document.getElementById("stage"), ctx = canvas.getContext("2d");
 

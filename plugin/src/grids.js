@@ -238,8 +238,8 @@
     },
     {
       id: "spread", name: "Editorial Spread",
-      fields: [int("columns", "Columns per page", 1, 40), len("gutter", "Gutter"), len("inner", "Inner margin"),
-        { type: "pair", key: "margin", label: "Outer margin", a: "Top and bottom", b: "Outside", min: 0 }],
+      fields: [int("columns", "Columns/page", 1, 40), len("gutter", "Gutter"), len("inner", "Inner"),
+        { type: "pair", key: "margin", label: "Outer", a: "Top and bottom", b: "Outside", min: 0 }],
       start: () => ({ columns: 6, gutter: L(20), inner: L(40), margin: P(50) }),
       build(area, p) {
         const half = area.w / 2, m = p.margin, w = half - m.b - p.inner, h = area.h - 2 * m.a;

@@ -1,6 +1,6 @@
 const test = require("node:test"), assert = require("node:assert");
 const createMock = require("./mock-photoshop.js");
-const LG = require("./load.js").load("units", "geometry", "bento", "grids", "formats", "store", "host", "selftest");
+const LG = require("./load.js").load("trace", "units", "geometry", "bento", "grids", "formats", "store", "host", "selftest");
 const { grids: Grids, geometry: G } = LG;
 
 function setup(options, artboard) {
@@ -241,4 +241,29 @@ test("saved presets survive a restart and broken storage", () => {
   assert.equal(again.get("grids").length, 0);
   data[Object.keys(data)[0]] = "{oops";
   assert.deepEqual(LG.createStore(storage).get("formats"), []);
+});
+
+test("the trace survives a crash and names the step it happened in", async () => {
+  let file = null;
+  const fs = { readFileSync: () => { if (file === null) throw new Error("none"); return file; }, writeFileSync: (n, t) => { file = t; } };
+  const first = LG.trace, { mock, host } = setup();
+  LG.trace = LG.createTrace(fs);
+  assert.equal(LG.trace.interrupted, false);
+  const target = await host.getTarget();
+  await host.drawGrid(target, job(target, "columns"));
+  LG.trace.idle();
+  assert.equal(LG.createTrace(fs).interrupted, false, "a finished session is not reported");
+  mock.opt.fail = (c) => { if (c._obj === "make" && c._target && c._target[0]._ref === "contentLayer") { mock.crash = file; } return false; };
+  await host.drawGrid(target, job(target, "modular"));
+  file = mock.crash;
+  const next = LG.createTrace(fs);
+  assert.equal(next.interrupted, true);
+  assert.equal(next.previous[next.previous.length - 1], "make contentLayer");
+  LG.trace = first;
+});
+
+test("a trace that cannot be written changes nothing", () => {
+  const t = LG.createTrace(null);
+  t.step("x"); t.idle();
+  assert.equal(t.interrupted, false);
 });

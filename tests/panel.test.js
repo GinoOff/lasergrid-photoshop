@@ -17,7 +17,7 @@ async function open(boards) {
   await ui.locator(".tabs").waitFor();
   const t = {
     page, ui, errors,
-    button: (name) => ui.getByRole("button", { name, exact: true }).first(),
+    button: (name) => ui.locator(".tab, .segment, .btn, .fold-title", { hasText: new RegExp(`^${name}$`) }).first(),
     card: (name) => ui.locator(".list .card", { hasText: new RegExp("^" + name) }).first(),
     input: (label) => ui.locator(".field", { hasText: label }).locator("input").first(),
     check: (label) => ui.locator(".check", { hasText: label }),
@@ -70,6 +70,43 @@ test("all 28 cards draw their grid", async () => {
   }
   assert.ok(await t.ui.locator(".thumb").evaluateAll((all) => all.every((i) => i.naturalWidth === 144)), "every thumbnail loads");
   assert.deepEqual(t.errors, []);
+});
+
+test("the cards form 14 separate rows that can be scrolled", async () => {
+  const t = await open(0);
+  const boxes = await t.ui.locator(".list .card").evaluateAll((all) => all.map((n) => { const r = n.getBoundingClientRect(); return [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)]; }));
+  assert.equal(new Set(boxes.map((b) => b[1])).size, 14);
+  assert.equal(new Set(boxes.map((b) => b[0])).size, 2);
+  for (let i = 2; i < 28; i++) assert.ok(boxes[i][1] >= boxes[i - 2][1] + boxes[i - 2][3], `card ${i} covers the one above`);
+  assert.ok(await t.ui.locator(".list").evaluate((n) => n.scrollHeight > n.clientHeight + 500));
+});
+
+test("choosing a grid keeps the cards in place", async () => {
+  const t = await open(1);
+  await t.ui.locator(".list .card").evaluateAll((all) => { window.cards = all; });
+  await t.card("Radial").click();
+  await t.settle();
+  assert.equal(await t.ui.locator(".list .card").evaluateAll((all) => all.every((n, i) => n === window.cards[i])), true);
+  assert.equal(await t.ui.locator(".card.on .card-name").textContent(), "Radial");
+});
+
+test("after a crash the panel says where it happened", async () => {
+  const t = await open(1);
+  await t.card("Columns").click();
+  await t.settle();
+  assert.equal(await t.ui.locator(".notice").count(), 0);
+  const log = await t.page.evaluate(() => localStorage.getItem("file:plugin-data:/last-run.txt"));
+  assert.match(log, /chose columns\n(.*\n)*.*make contentLayer/);
+  assert.match(log, /idle\n$/);
+  await t.page.evaluate(() => localStorage.setItem("file:plugin-data:/last-run.txt", "LaserGrid\nchose columns\nmake contentLayer\n"));
+  await t.page.reload();
+  assert.equal(await t.ui.locator(".notice-step").textContent(), "make contentLayer");
+  await t.button("Details").click();
+  assert.match(await t.ui.locator(".report").inputValue(), /chose columns/);
+  await t.button("Close").click();
+  await t.button("Dismiss").click();
+  await t.settle();
+  assert.equal(await t.ui.locator(".notice").count(), 0);
 });
 
 test("fields redraw while typing, with arrows and with keys, and refuse nonsense", async () => {
@@ -274,6 +311,7 @@ test("custom grids and artboards are saved, used and deleted", async () => {
   await t.settle();
   assert.equal((await t.grid(0, 1)).paths, 8);
   await t.ui.locator(".card-x").click();
+  await t.settle();
   assert.equal(await t.ui.locator(".card").count(), 0);
 
   await t.button("ARTBOARDS").click();
@@ -291,23 +329,24 @@ test("custom grids and artboards are saved, used and deleted", async () => {
 
 test("artboard formats: search, category, swap, units and new document", async () => {
   const t = await open(1);
+  const cards = async () => { await t.settle(); return t.ui.locator(".list .card").count(); };
   await t.button("ARTBOARDS").click();
-  assert.equal(await t.ui.locator(".list .card").count(), 55);
+  assert.equal(await cards(), 55);
   await t.ui.locator(".top .search").fill("story");
-  assert.equal(await t.ui.locator(".list .card").count(), 1);
+  assert.equal(await cards(), 1);
   await t.ui.locator(".top .search").fill("");
   await t.ui.locator(".top .select").selectOption("paper");
-  assert.equal(await t.ui.locator(".list .card").count(), 13);
+  assert.equal(await cards(), 13);
   await t.card("A4").click();
   await t.check("Create new document").click();
-  await t.input("Resolution").fill("150");
+  await t.input("Pixels per inch").fill("150");
   await t.ui.locator(".settings .link").click();
   assert.equal(await t.input("Width").inputValue(), "297");
   await t.button("Create Artboard").click();
   assert.match(await t.status(), /Created a document/);
   const size = await t.page.evaluate(() => { const d = window.preview.mock.photoshop.app.activeDocument; return [d.width, d.height, d.resolution, window.preview.mock.photoshop.app.documents.length]; });
   assert.deepEqual(size, [1754, 1240, 150, 2]);
-  await t.ui.locator(".icon-btn").click();
+  await t.button("Fit Background").click();
   assert.match(await t.status(), /Added a background/);
   assert.deepEqual(t.errors, []);
 });

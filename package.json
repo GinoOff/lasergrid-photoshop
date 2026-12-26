@@ -1,6 +1,6 @@
 {
   "name": "lasergrid-photoshop",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "description": "Layout grids and artboard formats for Adobe Photoshop (UXP plugin)",
   "scripts": {
